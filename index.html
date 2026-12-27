@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Wormhole</title>
+    <meta name="description" content="Walk through a wormhole" />
+    <link rel="icon" href="data:," />
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three.min.js" } }
+    </script>
+    <style>
+      [hidden] { display: none !important; }
+      body {
+        margin: 0;
+        overflow: hidden;
+        overscroll-behavior: none;
+        background: #a9c0d8;
+        color: #fff;
+        font: 18px/1.5 system-ui, sans-serif;
+        touch-action: none; /* no zooming or pulling to refresh while playing */
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+      }
+      #view {
+        display: block;
+        width: 100vw;
+        height: 100dvh;
+        cursor: grab;
+        touch-action: none;
+      }
+      #view:active { cursor: grabbing; }
+      #panel, #help {
+        position: fixed;
+        left: max(12px, env(safe-area-inset-left));
+        box-sizing: border-box;
+        border-radius: 10px;
+        background: #000a;
+      }
+      #panel {
+        top: max(12px, env(safe-area-inset-top));
+        width: 340px;
+        max-height: calc(100dvh - 80px);
+        padding: 14px 18px;
+        overflow: auto;
+        touch-action: pan-y;
+        font-variant-numeric: tabular-nums;
+      }
+      #help {
+        bottom: max(12px, env(safe-area-inset-bottom));
+        max-width: calc(100vw - 24px);
+        padding: 8px 16px;
+        pointer-events: none;
+      }
+      label { display: block; margin-top: 12px; }
+      output { float: right; }
+      input[type='range'] { display: block; width: 100%; margin: 6px 0 0; }
+      input[type='checkbox'] { width: 18px; height: 18px; vertical-align: -3px; }
+      summary { margin-top: 12px; cursor: pointer; }
+      h2 { margin: 12px 0 0; font-size: inherit; }
+      label:has([type='checkbox']) { margin-top: 4px; }
+      .why {
+        border: 1px solid #fff6;
+        background: #000a;
+        color: inherit;
+        font: inherit;
+        position: relative;
+        width: 20px;
+        height: 20px;
+        margin-left: 2px;
+        padding: 0;
+        border-radius: 50%;
+        font-size: 13px;
+        line-height: 1;
+        vertical-align: 1px;
+        cursor: help;
+      }
+      .why::after { content: ''; position: absolute; inset: -5px; } /* easier to tap */
+      #tip {
+        position: fixed;
+        box-sizing: border-box;
+        width: max-content;
+        max-width: min(320px, calc(100vw - 16px));
+        padding: 10px 14px;
+        border: 1px solid #fff6;
+        border-radius: 10px;
+        background: #111;
+        font-size: 16px;
+        line-height: 1.4;
+        pointer-events: none;
+      }
+      #about { float: right; margin: 6px -6px 0 0; padding: 6px; color: inherit; }
+      #stick, #jump {
+        position: fixed;
+        box-sizing: border-box;
+        border: 2px solid #fff8;
+        border-radius: 50%;
+        background: #0004;
+      }
+      #stick {
+        left: calc(90px + env(safe-area-inset-left));
+        top: calc(100dvh - 90px - env(safe-area-inset-bottom));
+        width: 120px;
+        height: 120px;
+        margin: -60px;
+        pointer-events: none;
+      }
+      #stick::after {
+        content: '';
+        position: absolute;
+        inset: 32px;
+        border-radius: 50%;
+        background: #fffa;
+        transform: var(--knob, none);
+      }
+      #jump {
+        right: calc(30px + env(safe-area-inset-right));
+        bottom: calc(45px + env(safe-area-inset-bottom));
+        width: 90px;
+        height: 90px;
+        padding: 0;
+        color: #fff;
+        font: inherit;
+        touch-action: none;
+      }
+      #jump:active { background: #fff6; }
+      body:not(.touch) :is(#stick, #jump), .touch #help { display: none; }
+      #help .touch-help { display: none; }
+      @media (pointer: coarse) {
+        #help .touch-help { display: inline; }
+        #help .mouse-help { display: none; }
+      }
+      @media (max-width: 600px), (max-height: 600px) {
+        /* No room for both the options and the controls */
+        body:has(#options[open]) :is(#stick, #jump, #help) { display: none; }
+      }
+      @media (max-width: 500px) {
+        #panel { right: max(12px, env(safe-area-inset-right)); width: auto; }
+      }
+      #crosshair {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        width: 6px;
+        height: 6px;
+        margin: -5px;
+        border: 2px solid #000a;
+        border-radius: 50%;
+        background: #fff;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="crosshair"></div>
+    <div id="panel">
+      <div><span id="distance"></span> to the middle of the wormhole</div>
+      <a id="about" href="https://github.com/1danielcoelho/Wormhole#readme" target="_blank" rel="noopener">What's this?</a>
+      <details id="options">
+        <summary>Options</summary>
+        <h2>Wormhole</h2>
+        <label>Length of the throat <button type="button" class="why" aria-label="Explain" data-tip="How far you walk from one mouth to the other. It has nothing to do with how far apart they are outside.">?</button> <output id="length-value"></output>
+          <input id="length" type="range" min="0" max="20" step="0.1" value="3" /></label>
+        <label>Radius of the throat <button type="button" class="why" aria-label="Explain" data-tip="At its narrowest, the throat is a sphere of this size. Go straight to the side in there, and you come back to where you were.">?</button> <output id="radius-value"></output>
+          <input id="radius" type="range" min="1.6" max="2.6" step="0.05" value="2.2" /></label>
+        <label>Width of the curved part <button type="button" class="why" aria-label="Explain" data-tip="How gradually the throat widens into ordinary space. Beyond this distance, space is completely flat.">?</button> <output id="width-value"></output>
+          <input id="width" type="range" min="0.4" max="4" step="0.1" value="2.4" /></label>
+        <label><input id="bend" type="checkbox" checked /> Bending of light <button type="button" class="why" aria-label="Explain" data-tip="Light goes straight ahead, but space is curved. Without it, the mouths look like two spherical holes that are glued together.">?</button></label>
+        <h2>Grids</h2>
+        <label><input id="throatGrid" type="checkbox" /> Middle of the throat</label>
+        <label><input id="mouthGrid" type="checkbox" /> Ends of the throat <button type="button" class="why" aria-label="Explain" data-tip="Orange at the mouth near the warm buildings, blue at the other one.">?</button></label>
+        <label><input id="edgeGrid" type="checkbox" /> Where space starts to curve</label>
+        <label><input id="skyGrid" type="checkbox" /> Sky <button type="button" class="why" aria-label="Explain" data-tip="A line every 15 degrees. Through the wormhole you see the whole sky of the other side as well.">?</button></label>
+        <label><input id="groundGrid" type="checkbox" /> Ground</label>
+        <h2>Show</h2>
+        <label><input id="walker" type="checkbox" checked /> Someone walking in a loop</label>
+        <label><input id="body" type="checkbox" checked /> Your own body <button type="button" class="why" aria-label="Explain" data-tip="Look down to see it. In the throat, light can go all the way around it, so exactly to the side you see your own head, smeared into a stripe.">?</button></label>
+        <label><input id="houses" type="checkbox" checked /> Buildings and trees</label>
+        <h2>Controls</h2>
+        <label><input id="fly" type="checkbox" /> Fly <button type="button" class="why" aria-label="Explain" data-tip="Move wherever you look, also through walls. Space goes up and C goes down.">?</button></label>
+        <label><input id="crosshair-toggle" type="checkbox" checked /> Crosshair</label>
+        <label>Field of view <output id="fov-value"></output>
+          <input id="fov" type="range" min="60" max="130" step="1" /></label>
+        <label>Look sensitivity <output id="sensitivity-value"></output>
+          <input id="sensitivity" type="range" min="0.2" max="3" step="0.1" value="1" /></label>
+      </details>
+    </div>
+    <div id="tip" role="tooltip" hidden></div>
+    <div id="stick"></div>
+    <button id="jump">Jump</button>
+    <div id="help">
+      <span class="mouse-help">Drag to look · WASD to move · Shift to sprint · Space to jump · F to fly · Wheel changes the length of the throat</span>
+      <span class="touch-help">Tap to show the controls · Joystick to move, further out to sprint · Drag to look around</span>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

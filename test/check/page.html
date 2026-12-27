@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Check</title>
+<script type="importmap">
+  { "imports": { "three": "../../vendor/three.min.js" } }
+</script>
+<canvas id="view"></canvas>
+<script type="module">
+  import * as THREE from 'three';
+  import { Player } from '../../src/player.js';
+  import { Wormhole } from '../../src/space.js';
+  import { EFFECTS, SHOWN } from '../../src/ui.js';
+  import { View } from '../../src/view.js';
+  import { Walker } from '../../src/walker.js';
+
+  const only = (names, on) => Object.fromEntries(names.map((name) => [name, on.includes(name)]));
+  const prepare = (view, { shape, place, heading, up, pitch = 0, fov = 90, show = [], effects = EFFECTS, walkerAt = 5 }) => {
+    const hole = new Wormhole(shape);
+    const player = new Player(hole, [0, 1.65, 10]);
+    Object.assign(player, { place, heading, up, pitch });
+    const walker = new Walker(hole, 0);
+    walker.s = walkerAt;
+    view.fov = fov;
+    view.setScene(player, walker, { effects: only(EFFECTS, effects), show: only(SHOWN, show) });
+  };
+
+  /** Where the rays of all pixels go: their direction in the end, and how many rounds that took. */
+  const checking = new View(document.getElementById('view'), { check: true });
+  window.capture = (options) => {
+    const { width, height } = options;
+    prepare(checking, options);
+    const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, depthBuffer: false });
+    checking.draw(target);
+    const pixels = new Float32Array(4 * width * height);
+    checking.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+    target.dispose();
+    return Array.from(pixels);
+  };
+
+  /** Milliseconds per frame. The GPU works in the background, so only reading back a pixel tells. */
+  let normal = null;
+  window.measure = (options, frames = 60) => {
+    normal ??= new View(document.createElement('canvas'));
+    const target = new THREE.WebGLRenderTarget(options.width, options.height, { depthBuffer: false });
+    prepare(normal, options);
+    const pixel = new Uint8Array(4);
+    const run = (count) => {
+      const start = performance.now();
+      for (let i = 0; i < count; i++) normal.draw(target);
+      normal.renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
+      return (performance.now() - start) / count;
+    };
+    run(30); // let the GPU wake up
+    const time = run(frames);
+    target.dispose();
+    return time;
+  };
+</script>
