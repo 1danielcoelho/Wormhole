@@ -34,7 +34,8 @@ Each pixel follows one ray backwards. Outside the balls it is a straight line, s
 
 - Exact, up to rounding: where light goes, and how you move.
 - The bridge and the people simply follow the curved space. Real ones would be bent and stretched, and space this curved would not be healthy.
-- "Down" is wherever the height gets less. In reality the ground's gravity would find its own way through the wormhole.
+- Gravity is as strong in the wormhole as outside, and always pulls towards the bridge. Real gravity from the ground would reach in through both mouths and get weaker on the way: in the middle of the throat, about a third would be left if it is 3 m long, and 2 % at 12 m, where you would practically float.
+- The bridge is built level, but in the wormhole that is not a straight line at the height of your eyes. Walking through turns you by 35 degrees in total, compared to a gyroscope. Fly through the exact middle and nothing turns.
 - Sunlight: the mouths cast real shadows, with the light that gets bent into them (`sunlight.js`). Sunlight that leaves through the other mouth is missing, and in the wormhole the sun simply shines as if space were flat.
 
 ## Checks
