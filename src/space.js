@@ -59,16 +59,13 @@ export class Wormhole {
     this.potential = values.map((pair) => pair.map((v) => v / strength));
   }
 
-  /**
-   * Which way is up for something falling, and how strong gravity is there compared to normal.
-   * `below` is how much lower than `place` its centre is.
-   */
-  gravity(place, below = 0) {
+  /** Which way is up for something falling, and how strong gravity is there compared to normal. */
+  gravity(place) {
     if (place.x) {
       let up = [0, 1, 0];
       for (const mouth of [A, B]) {
-        const from = add(add(place.x, mouth, -1), [0, 1, 0], -below);
-        const r = Math.max(length(from), this.ball);
+        const from = add(place.x, mouth, -1);
+        const r = length(from);
         up = add(add(up, [0, 1, 0], this.dipole / r ** 3), from, (-3 * this.dipole * from[1]) / r ** 5);
       }
       return up;
@@ -78,8 +75,7 @@ export class Wormhole {
     const at = Math.min(1, Math.abs(l) / this.edge) * GRAVITY_STEPS;
     const i = Math.min(GRAVITY_STEPS - 1, Math.floor(at));
     const [f, flow] = [0, 1].map((k) => this.potential[i][k] + (at - i) * (this.potential[i + 1][k] - this.potential[i][k]));
-    const height = Math.max(-1, n[1] - below / r);
-    return add(scale(without([0, 1, 0], n), f / r), n, (Math.sign(l) * flow * height) / r ** 2);
+    return add(scale(without([0, 1, 0], n), f / r), n, (Math.sign(l) * flow * n[1]) / r ** 2);
   }
 
   /** How far we are through the curved part: 0 in the throat, 1 in flat space. */

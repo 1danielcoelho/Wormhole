@@ -22,22 +22,26 @@ Each pixel follows one ray backwards. Outside the balls it is a straight line, s
 - **You:** the player has a place, a way up and a heading, and moving carries the directions along as curved space demands (`Wormhole.move`). If you don't walk exactly in the middle, going straight ahead turns you a little away from the bridge. That is real.
 - **Flying:** without a floor there is no up either. Fly in from above and you come out of the other mouth going up. The view keeps its direction, and only turns upright again slowly.
 - **Without curved space,** the mouths are flat round doorways (`Doorways`). A throat only fits into curved space, so there is none: whatever goes into one doorway comes straight out of the other. When space changes, you keep your place and direction relative to the bridge.
-- **Gravity:** the even pull of the ground has to come in through the mouths, and none may appear out of nothing. That gives one equation for its potential, `(r² f')' = 2 f` times the height, which `Wormhole.findGravity` solves. Of normal gravity, 91 % is left in the middle without a throat, 43 % if it is 3 m long, 20 % at 6 m, and 4 % at 12 m. It pulls on your center of mass.
+- **Gravity:** the even pull of the ground has to come in through the mouths, and none may appear out of nothing. That gives one equation for its potential, `(r² f')' = 2 f` times the height, which `Wormhole.findGravity` solves. With the default radius and width, 91 % of normal gravity is left in the middle without a throat, 43 % if it is 3 m long, 20 % at 6 m, and 4 % at 12 m. It pulls on your center of mass, 75 cm below your eyes.
+- **Going in circles:** light that goes almost straight to the side in the throat circles around many times. After one full turn that meets nothing, `emptyTurns` skips all the turns that are the same, up to the next post, person or end of the throat. Otherwise a long throat would need thousands of steps.
 
 ## Things to see
 
 - Through a mouth you see everything around the other one, including the whole sky, squeezed into a disc. Around it are thinner and thinner rings with more images of the same things.
 - A longer throat makes the other side look smaller, and shows the bridge in the throat.
 - In the throat, straight to the side leads around the sphere and back. So the bridge is above you as well, and exactly to the side you see your own head, smeared into a stripe.
+- Jump in the middle of a throat of about 7 m or more, and you go over the top of the sphere and land on the other bridge, the one above you. It leads out at the far sides of the mouths.
 - From between the mouths you can see along the bridge through mouth A, out of mouth B, and to mouth A again.
 
 ## What is real and what isn't
 
-- Exact, up to rounding: where light goes, and how you move.
+- Exact, up to rounding: where light goes, and what straight ahead means for you.
 - The bridge and the people simply follow the curved space. Real ones would be bent and stretched, and space this curved would not be healthy.
-- Gravity is exact for one wormhole in an even pull. What the two mouths do to each other is left out, as they are far enough apart. While your feet are on the bridge they stay on it, however weak the pull is, and your own up always follows the bridge. Outside, everything is a bit heavier than on Earth, so that jumps don't feel slow.
+- Gravity is exact for one wormhole in an even pull, if the matter that holds it open doesn't react to that pull or add any of its own. What the two mouths do to each other is left out, as they are far enough apart. It is as strong as on Earth, and jumps are 66 cm high, which takes some training.
+- While your feet are on the bridge they stay on it, however weak the pull is. In the air you slowly turn upright and can steer a little, which real people can't. With "Gravity gets weaker inside" switched off, the pull is made up, and so is a push that gets you out if you fall off the bridge in the throat.
 - The bridge is at a height where your eyes pass exactly through the middle of the throat. Only there is level also straight: with eyes 0.75 m higher, walking through tilted the view by 35 degrees in total, as if the bridge led over a hill. If you walk at its side, you still get turned a bit to the left or right. The bridge has to fit below that, which is why the throat can't be narrower than 2.2 m.
-- Sunlight: the mouths cast real shadows, with the light that gets bent into them (`sunlight.js`). Sunlight that leaves through the other mouth is missing, and in the wormhole the sun simply shines as if space were flat.
+- Air makes things fade with the whole distance that their light has travelled, also in the wormhole.
+- Sunlight: the mouths cast real shadows, with the light that gets bent into them (`sunlight.js`). Two things are missing. In the wormhole the sun simply shines as if space were flat, so the bridge gets about twice as much direct sun there as it should, and three times as much in a 12 m long throat. Shadows of the railing and of people end at its edge. And sunlight that leaves through the other mouth should make a bright patch on the ground, with about 70 % of normal sunlight over 1 m².
 
 ## Checks
 
@@ -49,4 +53,5 @@ Each pixel follows one ray backwards. Outside the balls it is a straight line, s
 ## Next
 
 - **A blog post,** which "What's this?" should then link to instead of the README.
+- **Sunlight through the wormhole,** see above.
 - **Sharper images of small things.** The rings and the pattern in the throat are finer than a pixel, so they flicker while you move.

@@ -208,6 +208,41 @@ test('in weak gravity jumps are higher, and still end on a bridge', () => {
   }
 });
 
+test('gravity changes smoothly where space starts to curve, and a jump there goes straight up', () => {
+  for (const shape of [SHAPE, { radius: 2.2, length: 0, width: 4 }, { radius: 3.2, length: 12, width: 0.4 }]) {
+    const hole = new Wormhole(shape);
+    for (const way of [1, -1]) {
+      const stand = (off) => {
+        const player = new Player(hole, onDeck(A[0] + way * (hole.ball + off)), WEST);
+        player.settle();
+        assert.equal(!!player.place.x, off > 0);
+        return player;
+      };
+      const [inside, outside] = [-1e-3, 0.05].map((off) => stand(off).pull());
+      assert.ok(length(inside.map((v, i) => v - outside[i])) < 0.03, `${inside} and ${outside}`);
+    }
+  }
+  const player = new Player(new Wormhole(SHAPE), onDeck(A[0] + new Wormhole(SHAPE).ball - 0.2), WEST);
+  walk(player, 0.5, {});
+  const before = player.hole.chart(player.place).x;
+  player.update(1 / 60, { ...IDLE, jump: true });
+  assert.ok(!player.grounded);
+  walk(player, 1.5, {});
+  assert.ok(player.grounded);
+  near(player.hole.chart(player.place).x, before, 0.03, 'lands where it began');
+});
+
+test('off the bridge, nothing but gravity pulls', () => {
+  for (const long of [3, 20]) {
+    const player = new Player(new Wormhole({ ...SHAPE, length: long }), onDeck(0));
+    player.place = { l: 1, n: normalize([0.1, -0.75, 0.65]) };
+    player.straighten(1, player.hole.chart(player.place).dy);
+    const pull = player.pull();
+    player.step(1e-4, IDLE);
+    assert.ok(length(player.velocity.map((v, i) => v / 1e-4 + 9.81 * pull[i])) < 0.02, `${player.velocity}`);
+  }
+});
+
 test('nobody slides along the bridge while standing', () => {
   for (const [long, l] of [[0, 0.2], [0, 1.4], [0, -1.8], [3, 0.5], [3, 2.6], [12, -7]]) {
     const player = new Player(new Wormhole({ ...SHAPE, length: long }), onDeck(0), WEST);

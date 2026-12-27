@@ -263,7 +263,7 @@ vec3 sky(vec3 d) {
   float close = 0.045 + 0.018 * sin(4.0 * angle + 2.0) + 0.012 * sin(9.0 * angle + 1.0) + 0.004 * sin(31.0 * angle);
   if (d.y < far) color = mix(vec3(0.10, 0.19, 0.16), HAZE, 0.62);
   if (d.y < close) color = mix(vec3(0.10, 0.20, 0.08), HAZE, 0.36);
-  color += vec3(6.0, 5.2, 4.0) * smoothstep(0.99955, 0.9997, dot(d, SUN));
+  color += vec3(6.0, 5.2, 4.0) * smoothstep(0.999988, 0.99999, dot(d, SUN)); // half a degree wide
   if (uSkyGrid && globe(d, 0.025) > 0.0) color = mix(color, d.x < 0.0 ? WARM : COOL, 0.85);
   return color;
 }
@@ -291,6 +291,13 @@ float passMouth(vec3 p) {
   if (down < 0.0) return 1.0;
   return mix(texture(uSunlight, vec2(away / (${float(WIDEST)} * ball()), down / ${float(FARTHEST)})).r, 1.0,
     max(smoothstep(0.6, 1.0, down / ${float(FARTHEST)}), 1.0 - smoothstep(0.0, 0.5, down)));
+}
+
+/** Air scatters light on its way, so far away everything fades to the same color. */
+void fade(float far, inout vec3 inShade, inout vec3 sunlight) {
+  float through = exp(-0.0035 * far);
+  inShade = mix(HAZE, inShade, through);
+  sunlight *= through;
 }
 
 /** How a surface looks in the light from the sky, and what the sun adds to that. */
@@ -323,6 +330,9 @@ uniform bool uInside; // is the camera in a ball? Then uN and uL are where it is
 uniform vec3 uCamera, uN;
 uniform float uL;
 uniform bool uCurved, uThroatGrid, uMouthGrid, uEdgeGrid;
+#if !defined(STEPS)
+#define STEPS 600
+#endif
 ${space}
 ${things}
 ${looks}
@@ -350,6 +360,54 @@ float reachDoor(vec3 o, vec3 d, inout Hit hit) {
   return t > 0.0 && away <= uRadius ? t : 1e9;
 }
 
+/**
+ * Light that goes almost straight to the side in the throat circles around many times, and only
+ * gets a little further with each turn. How many turns from l on are the same as the last one,
+ * because they reach neither the end of the straight part, nor a person, nor a post of the railing?
+ * Each turn leads further by the same distance. The direction from the middle is cos(angle) * first
+ * + sin(angle) * second.
+ */
+float emptyTurns(float l, float turn, float angle, vec3 first, vec3 second) {
+  float way = turn < 0.0 ? -1.0 : 1.0;
+  float free = uHalf - way * l;
+  if (uThroatGrid && way * l < 0.0) free = -way * l;
+  for (int i = 0; i < 4; i++) {
+    if (uFeet[i].w < 0.5) continue;
+    float x = uFeet[i].x - (i % 2 == 0 ? A.x : B.x), middle = i % 2 == 0 ? offset() : -offset();
+    float ahead = way * (middle + uPose[i / 2].w * x - l);
+    if (ahead > -0.7) free = min(free, ahead - 0.7);
+    // Off the bridge, it can be on either side
+    ahead = way * (middle - uPose[i / 2].w * x - l);
+    if (uFeet[i].w > 1.5 && ahead > -0.7) free = min(free, ahead - 0.7);
+  }
+  float turns = max(floor(free / max(abs(turn), 1e-6)), 0.0);
+  if (turns < 1.0) return 0.0;
+#if !defined(CHECK) || CHECK == 2
+
+  // Each turn passes the two railings at up to four places. Which of them are between the beams?
+  float most = uRadius * length(vec2(first.z, second.z)), start = atan(second.z, first.z);
+  if (most <= ${float(HALF_WIDTH)}) return turns;
+  vec4 at = vec4(0.0), sides = vec4(1.0), away = vec4(1.0);
+  for (int i = 0; i < 4; i++) {
+    float to = start + (i < 2 ? 1.0 : -1.0) * acos((i % 2 == 0 ? ${float(HALF_WIDTH)} : -${float(HALF_WIDTH)}) / most);
+    vec3 n = cos(to) * first + sin(to) * second;
+    float y = A.y - ${float(DECK)} + uRadius * n.y;
+    at[i] = l + turn * fract((to - angle) / 6.2831853);
+    sides[i] = n.x >= 0.0 ? 1.0 : -1.0;
+    if (y > 0.0 && y < ${float(RAIL)}) away[i] = 0.0;
+  }
+  if (away == vec4(1.0)) return turns;
+  // Far more turns than this would hit one for sure
+  turns = min(turns, 200.0);
+  for (float k = 0.0; k < turns; k++) {
+    vec4 there = at + k * turn;
+    vec4 x = mix(B.x + sides * (there + offset()), A.x + sides * (there - offset()), step(0.0, there));
+    if (any(lessThan(abs(fract(x / 1.5) - 0.5) + away, vec4(0.019)))) return k;
+  }
+#endif
+  return turns;
+}
+
 void main() {
   vec2 screen = (2.0 * gl_FragCoord.xy - uSize) / max(uSize.x, uSize.y) * uZoom;
   vec3 d = uView * normalize(vec3(screen, -1.0));
@@ -360,14 +418,15 @@ void main() {
   bool inside = uInside, fresh = uInside, done = false;
   float l = uL, speed = 0.0, r = 1.0, spin = 0.0, angle = 0.0;
   vec3 n = uN, first = n, second = vec3(0.0);
-  float travelled = 0.0;
+  float travelled = 0.0, inThroat = 0.0; // m
+  float straightFrom = 0.0; // the angle where the straight part of the throat began
   int flights = 0;
   vec3 light = HAZE; // of rays that keep going around
   // Once we hit something, one more ray goes to the sun
   bool toSun = false;
   vec3 sunlight = vec3(0.0);
 
-  for (int i = 0; i < 600; i++) {
+  for (int i = 0; i < STEPS; i++) {
     // Each round is one stretch from o along d, up to hit.t times d
     Hit hit = Hit(1e4, PLAIN, vec3(0.0), vec3(0.0));
     float side = 0.0;
@@ -395,18 +454,29 @@ void main() {
         float across = length(aside);
         spin = r * across;
         angle = 0.0;
+        straightFrom = 0.0;
         first = n;
         second = across > 1e-6 ? aside / across : vec3(0.0);
       }
       // Runge-Kutta for l'' = spin² r' / r³ and angle' = spin / r²
-      // Small steps where the curvature changes, and not too large ones around the throat
-      float h = min(0.08 * r, 0.1 * uWidth + 0.5 * max(uHalf - abs(l), 0.0));
+      float h = 0.08 * r;
       float r1 = r;
-      if (abs(l) + h < uHalf) {
+      if (max(abs(l), abs(l + h * speed)) < uHalf) {
         // Between the ends of the throat, everything goes on evenly
+        if (angle - straightFrom > 6.2832) {
+          float around = 6.2832 * r * r / spin;
+          float turns = emptyTurns(l, around * speed, angle, first, second);
+          l1 = l += turns * around * speed;
+          travelled += turns * around;
+          inThroat += turns * around;
+          straightFrom = angle;
+        }
         l += h * speed;
         angle += spin * h / (r * r);
+        inThroat += h;
       } else {
+        // Small steps where the curvature changes
+        h = min(h, 0.1 * uWidth + 0.5 * max(uHalf - abs(l), 0.0));
         float k = spin * spin;
         float v1 = speed, a1 = k * slopeAt(l1) / (r1 * r1 * r1);
         float l2 = l + 0.5 * h * v1, v2 = speed + 0.5 * h * a1, r2 = radiusAt(l2), a2 = k * slopeAt(l2) / (r2 * r2 * r2);
@@ -416,6 +486,7 @@ void main() {
         speed += h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
         angle += spin * h / 6.0 * (1.0 / (r1 * r1) + 2.0 / (r2 * r2) + 2.0 / (r3 * r3) + 1.0 / (r4 * r4));
         r = radiusAt(l);
+        straightFrom = angle;
       }
       n = cos(angle) * first + sin(angle) * second;
       passed = l - l1;
@@ -479,16 +550,16 @@ void main() {
       } else if (t > min(hit.t, 1e8)) {
         if (hit.t < 9e3) {
           shade(o + hit.t * d, hit, light, sunlight);
-          float haze = 1.0 - exp(-0.0035 * hit.t);
-          light = mix(light, HAZE, haze);
-          sunlight *= 1.0 - haze;
+          fade(travelled + hit.t, light, sunlight);
           if (dot(hit.normal, SUN) > 0.0) {
             toSun = true;
             o += hit.t * d + 0.01 * hit.normal;
             d = SUN;
           } else done = true;
         } else {
+          // Its colors already include the air in front of it, but not the detour
           light = sky(d);
+          fade(inThroat, light, sunlight);
           done = true;
         }
       } else {
@@ -518,6 +589,7 @@ void main() {
       shade(o + hit.t * d, hit, light, sunlight);
       // We don't follow sunlight in here. This only makes sure that the edge doesn't show.
       light += sunlight * mix(1.0, passMouth(ball() * (isA ? n : mirror(n))), abs(slopeAt(l)));
+      fade(travelled, light, sunlight);
       done = true;
     } else {
       // Where exactly did it pass the grids?

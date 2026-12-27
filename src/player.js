@@ -14,8 +14,8 @@ const TALL = 1.8;
 const CENTER = 0.9; // height of the centre of mass
 const HALF = 0.25; // width
 const STEP = 0.45; // m that can be stepped up
-const GRAVITY = 14; // a bit more than real, so jumps don't feel floaty
-const JUMP = 5.2;
+const GRAVITY = 9.81;
+const JUMP = 3.6; // 66 cm high, which takes some training
 const GROUND_RESPONSE = 9; // 1/s, how quickly the speed approaches its target
 const AIR_RESPONSE = 2;
 const KNEES = 11; // 1/s, how quickly they stretch again after landing
@@ -135,7 +135,17 @@ export class Player {
 
   /** Upward, and as long as gravity is strong. */
   pull() {
-    return this.realGravity ? this.hole.gravity(this.place, EYE_HEIGHT - CENTER) : this.hole.chart(this.place).dy;
+    const { hole, place, heading, up } = this;
+    if (!this.realGravity) return hole.chart(place).dy;
+    // What counts is the center of mass. Go there, and take our own directions along to compare.
+    const axes = [heading, up, cross(heading, up)];
+    let center = { place, vectors: axes };
+    for (let i = 0; i < 3; i++) {
+      const moved = hole.move(center.place, scale(center.vectors[1], (CENTER - EYE_HEIGHT) / 3), center.vectors);
+      center = hole.convert(moved.place, moved.vectors); // it can be in the ball while the eyes aren't
+    }
+    const pull = hole.gravity(center.place);
+    return axes.reduce((sum, axis, i) => add(sum, axis, dot(pull, center.vectors[i])), [0, 0, 0]);
   }
 
   /** The way up along which we rise and fall, even if we are not upright yet. */
@@ -148,8 +158,9 @@ export class Player {
     // It can pull a bit to the side, but shoes don't slide
     const pull = this.pull();
     this.velocity = add(this.velocity, this.grounded ? scale(this.up, length(pull)) : pull, -GRAVITY * dt);
-    if (this.place.n && this.feet() < DECK - STEP) {
-      // Off the bridge, down in the throat is a point on the sphere. Don't get stuck there.
+    if (!this.realGravity && this.place.n && this.feet() < DECK - STEP) {
+      // Off the bridge, down in the throat is a point on the sphere. Real gravity pulls us out from
+      // there, but this one would keep us.
       this.velocity = add(scale(this.velocity, Math.exp(-dt)), this.place.n, 6 * (Math.sign(this.place.l) || 1) * dt);
     }
     if (input.jump && this.grounded) {

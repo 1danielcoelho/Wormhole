@@ -209,12 +209,13 @@ try {
         const { heading, up } = camera;
         const right = cross(heading, up);
         const errors = [];
-        let sensitive = 0;
+        let [sensitive, lost] = [0, 0];
         for (let i = 0; i < width * height; i++) {
           const [x, y] = [(2 * (i % width) + 1 - width) / width, (2 * Math.floor(i / width) + 1 - height) / width];
           const aim = (dx, dy) => normalize(add(add(heading, right, x + dx), up, y + dy));
           const expected = follow(hole, camera.place, aim(0, 0));
           const [a, b, c, rounds] = pixels.slice(4 * i, 4 * i + 4);
+          if (rounds < 0) lost++; // ran out of steps
           // Rays that go around the throat many times turn the smallest difference into a large one.
           // So what counts is how far off a ray would have to start to end up where it does.
           const tiny = 1e-6;
@@ -227,10 +228,10 @@ try {
         errors.sort((p, q) => p - q);
         const [most, worst] = [0.95, 1].map((share) => errors[Math.ceil(share * errors.length) - 1]);
         // At 1080p, a pixel is about 0.001 rad
-        const ok = most < 1e-4 && worst < 5e-4 && sensitive < 0.1 * width * height;
+        const ok = most < 1e-4 && worst < 5e-4 && sensitive < 0.1 * width * height && lost <= 0.003 * width * height;
         if (!ok) failures++;
         console.log(`${ok ? 'ok  ' : 'FAIL'} ${shapeName}, ${cameraName}: 95% of ${errors.length} rays within ${most.toExponential(1)} rad, `
-          + `all within ${worst.toExponential(1)}, ${sensitive} went around too often to compare`);
+          + `all within ${worst.toExponential(1)}, ${sensitive} went around too often to compare, ${lost} never came out`);
       }
     }
   } else {
