@@ -1,6 +1,6 @@
 import { Input } from './input.js';
 import { EYE_HEIGHT, Player } from './player.js';
-import { A, B, Wormhole } from './space.js';
+import { A, B, Doorways, Wormhole } from './space.js';
 import { UI } from './ui.js';
 import { add, length } from './vector.js';
 import { View } from './view.js';
@@ -11,17 +11,18 @@ const view = new View(canvas);
 let player;
 let walker;
 
-const ui = new UI(({ shape, fov, fly }) => {
-  const hole = new Wormhole(shape);
+const ui = new UI(({ effects, shape, fov, fly }) => {
+  const hole = effects.curved ? new Wormhole(shape) : new Doorways(shape.radius);
   // Both mouths don't fit on a tall screen
   player ??= new Player(hole, [1.5, EYE_HEIGHT, 22], innerWidth > innerHeight ? 0.14 : 0.38);
   walker ??= new Walker(hole, -2);
   const old = player.hole;
-  if (['radius', 'length', 'width'].some((name) => old[name] !== hole[name])) {
+  if (['radius', 'length', 'width', 'curved'].some((name) => old[name] !== hole[name])) {
     player.reshape(hole);
     walker.reshape(hole);
   }
   player.flying = fly;
+  player.realGravity = effects.gravity;
   view.resize(fov);
 });
 addEventListener('resize', () => view.resize());

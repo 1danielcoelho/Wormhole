@@ -1,7 +1,7 @@
 // The panel with the readout and the options.
 
 const $ = (id) => document.getElementById(id);
-export const EFFECTS = ['bend'];
+export const EFFECTS = ['curved', 'gravity'];
 export const SHOWN = ['throatGrid', 'mouthGrid', 'edgeGrid', 'skyGrid', 'groundGrid', 'walker', 'body', 'houses'];
 
 export class UI {
@@ -28,6 +28,8 @@ export class UI {
     for (const name of EFFECTS) settings.effects[name] = $(name).checked;
     for (const name of SHOWN) settings.show[name] = $(name).checked;
     settings.shape = { radius: $('radius').valueAsNumber, length: $('length').valueAsNumber, width: $('width').valueAsNumber };
+    // Doorways have no throat, and nothing curved around them
+    for (const name of ['length', 'width', 'gravity', 'edgeGrid']) $(name).disabled = !settings.effects.curved;
     settings.fly = $('fly').checked;
     settings.fov = $('fov').valueAsNumber;
     settings.sensitivity = $('sensitivity').valueAsNumber;
@@ -43,6 +45,7 @@ export class UI {
 
   /** Move the slider for the length of the throat. */
   nudgeLength(amount) {
+    if ($('length').disabled) return;
     $('length').value = $('length').valueAsNumber + amount;
     this.read();
   }

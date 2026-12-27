@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { A, B, Wormhole } from '../src/space.js';
+import { A, B, Doorways, Wormhole } from '../src/space.js';
 import { ACROSS, BEHIND, FARTHEST, WIDEST, buildSunlight } from '../src/sunlight.js';
 import { add, cross, dot, length, normalize, scale } from '../src/vector.js';
 
@@ -125,4 +125,46 @@ test('light is bent into the shadow of a mouth, but none of it is made up', () =
       assert.ok(sum > 0.5 * (all - 0.5 * hole.radius ** 2), `${sum} of ${all}`);
     }
   }
+});
+
+test('gravity neither appears nor disappears anywhere, and is normal far away', () => {
+  for (const shape of SHAPES) {
+    const hole = new Wormhole(shape);
+    // As much comes out of a small box as goes in, and going around in a loop costs nothing
+    for (const l of [0.1, hole.half + 0.3 * hole.width, -hole.half - 0.8 * hole.width, hole.half * 0.7]) {
+      const n = normalize([0.8, 0.5, 0.3]);
+      const place = { l, n };
+      const size = 0.02 * Math.min(1, hole.width);
+      const axes = [n, normalize(cross(n, [0, 1, 0]))];
+      axes.push(cross(axes[0], axes[1]));
+      let flux = 0;
+      for (const axis of axes) {
+        for (const way of [1, -1]) {
+          const moved = hole.move(place, scale(axis, way * size), [axis]);
+          flux += (way * dot(hole.gravity(moved.place), moved.vectors[0])) / (2 * size);
+        }
+      }
+      near(flux, 0, 0.01 * length(hole.gravity(place)) / size * 0.05 + 2e-3, `flux at ${l} of ${JSON.stringify(shape)}`);
+    }
+    const n = normalize([0.6, 0.6, -0.5]);
+    const [inside, outside] = [-1e-4, 1e-4].map((by) => hole.gravity({ l: hole.edge + by, n }));
+    assert.ok(length(add(inside, outside, -1)) < 1e-3);
+    const world = hole.gravity({ x: add(A, n, hole.ball + 1e-4) });
+    assert.ok(length(add(inside, world, -1)) < 5e-3, `${inside} and ${world}`);
+    near(length(hole.gravity({ x: [0, 0, 40] })), 1, 1e-3);
+  }
+  const share = (long) => length(new Wormhole({ ...SHAPES[0], length: long }).gravity({ l: 0, n: [1, 0, 0] }));
+  near(share(0), 0.807, 0.002);
+  near(share(3), 0.32, 0.002);
+  near(share(12), 0.018, 0.001);
+});
+
+test('doorways lead from one to the other without turning anything', () => {
+  const doors = new Doorways(2);
+  const through = doors.move({ x: add(A, [0.1, 0.5, -0.4]) }, [-0.3, 0, 0.1]).place.x;
+  assert.ok(length(add(through, add(B, [-0.2, 0.5, -0.3]), -1)) < 1e-9);
+  const back = doors.move({ x: through }, [0.3, 0, 0]).place.x;
+  assert.ok(length(add(back, add(A, [0.1, 0.5, -0.3]), -1)) < 1e-9);
+  const past = add(A, [-0.1, 2.5, 0]);
+  assert.deepEqual(doors.move({ x: past }, [0.3, 0, 0]).place.x, add(past, [0.3, 0, 0]));
 });

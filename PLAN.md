@@ -9,7 +9,7 @@ This is the kind of wormhole made for *Interstellar* ([James, von Tunzelmann, Fr
 - **Three sliders:** the length and the radius of the throat, and how wide the part is in which it opens up into ordinary space.
 - **Flat outside:** in the paper space only gets flatter and flatter. Here it is exactly flat outside a ball around each mouth. That way both mouths can be in the same world, without any approximation.
 - **No horizon:** unlike with a black hole, nothing stops you from coming back. So the grids are on the spheres in the middle and at both ends of the throat.
-- **No effect on time:** clocks run the same everywhere, nothing is red- or blueshifted, and nothing gets pulled in. With real gravity in the throat that would be different, but this is the simplest wormhole you could walk through. At this size, light also arrives practically at once. So the bending of light is the only effect to switch off.
+- **No effect on time:** clocks run the same everywhere, nothing is red- or blueshifted, and nothing gets pulled in. With real gravity in the throat that would be different, but this is the simplest wormhole you could walk through. At this size, light also arrives practically at once. So the effects to switch off are the curvature of space and what it does to gravity.
 - **Not possible as far as we know:** it needs matter with negative energy to stay open.
 
 ## The core idea
@@ -21,7 +21,8 @@ Each pixel follows one ray backwards. Outside the balls it is a straight line, s
 - **Orientation:** going in at the east of mouth A leads out at the west of mouth B, so that you go on in the same direction. This is also what keeps you from coming out mirrored.
 - **You:** the player has a place, a way up and a heading, and moving carries the directions along as curved space demands (`Wormhole.move`). If you don't walk exactly in the middle, going straight ahead turns you a little away from the bridge. That is real.
 - **Flying:** without a floor there is no up either. Fly in from above and you come out of the other mouth going up. The view keeps its direction, and only turns upright again slowly.
-- **Without the bending of light,** the mouths are two spherical holes that are glued together. Then there is no room for the throat, so while you walk through it, the view waits at the hole.
+- **Without curved space,** the mouths are flat round doorways (`Doorways`). A throat only fits into curved space, so there is none: whatever goes into one doorway comes straight out of the other. When space changes, you keep your place and direction relative to the bridge.
+- **Gravity:** the even pull of the ground has to come in through the mouths, and none may appear out of nothing. That gives one equation for its potential, `(r² f')' = 2 f` times the height, which `Wormhole.findGravity` solves. Of normal gravity, 81 % is left in the middle without a throat, 32 % if it is 3 m long, 12 % at 6 m, and 2 % at 12 m. It pulls on your center of mass.
 
 ## Things to see
 
@@ -34,7 +35,7 @@ Each pixel follows one ray backwards. Outside the balls it is a straight line, s
 
 - Exact, up to rounding: where light goes, and how you move.
 - The bridge and the people simply follow the curved space. Real ones would be bent and stretched, and space this curved would not be healthy.
-- Gravity is as strong in the wormhole as outside, and always pulls towards the bridge. Real gravity from the ground would reach in through both mouths and get weaker on the way: in the middle of the throat, about a third would be left if it is 3 m long, and 2 % at 12 m, where you would practically float.
+- Gravity is exact for one wormhole in an even pull. What the two mouths do to each other is left out, as they are far enough apart. While your feet are on the bridge they stay on it, however weak the pull is, and your own up always follows the bridge. Outside, everything is a bit heavier than on Earth, so that jumps don't feel slow.
 - The bridge is built level, but in the wormhole that is not a straight line at the height of your eyes. Walking through turns you by 35 degrees in total, compared to a gyroscope. Fly through the exact middle and nothing turns.
 - Sunlight: the mouths cast real shadows, with the light that gets bent into them (`sunlight.js`). Sunlight that leaves through the other mouth is missing, and in the wormhole the sun simply shines as if space were flat.
 
@@ -42,6 +43,7 @@ Each pixel follows one ray backwards. Outside the balls it is a straight line, s
 
 - `npm test` compares straight lines through the wormhole with an integral straight from the metric, checks that directions stay unmirrored and at right angles, and walks, jumps and flies through in many ways.
 - `npm run check accuracy` compares the shader with `space.js`, which uses different equations.
+- `npm run check bridge` compares where rays hit the bridge in the throat, also with `space.js`.
 - `npm run check seams` walks through and looks for frames that suddenly change more than their neighbours.
 
 ## Next

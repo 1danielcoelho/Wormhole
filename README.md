@@ -4,7 +4,7 @@ Walk through a wormhole whose two mouths stand on the same square, on a bridge t
 
 - Run: `npm start`, then open <http://localhost:8000>. There is no build step and nothing to install.
 - Test: `npm test`
-- Check the shader against an independent calculation, look for seams, and measure the speed: `npm run check` (needs Chrome and a GPU). Add `accuracy`, `seams` or `speed` for only one of them.
+- Check the shader against an independent calculation, look for seams, and measure the speed: `npm run check` (needs Chrome and a GPU). Add `accuracy`, `bridge`, `seams` or `speed` for only one of them.
 - Take pictures of many situations: `node test/check/shoot.js [parts of names]`
 - Deploy: push to `main`. The workflow publishes to <https://1danielcoelho.github.io/Wormhole/>.
 

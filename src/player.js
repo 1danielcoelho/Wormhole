@@ -12,6 +12,7 @@ const WALK = 2.5; // m/s
 const SPRINT = 6;
 const FLYING = 2; // times faster
 const TALL = 1.8;
+const CENTER = 0.9; // height of the centre of mass
 const HALF = 0.25; // width
 const STEP = 0.45; // m that can be stepped up
 const GRAVITY = 14; // a bit more than real, so jumps don't feel floaty
@@ -33,6 +34,7 @@ export class Player {
     this.velocity = [0, 0, 0];
     this.grounded = false;
     this.flying = false;
+    this.realGravity = true; // or equally strong everywhere, towards the bridge
     this.dip = 0; // m that the eyes are lower than usual
     this.dipping = 0; // m/s
     this.stride = 0; // rad
@@ -59,21 +61,32 @@ export class Player {
     return { place, right: cross(h, u), up: add(scale(u, c), h, -s), back: scale(add(scale(h, c), u, s), -1) };
   }
 
-  /** The wormhole changed its shape. */
+  /** The wormhole changed its shape. Relative to the bridge we stay where we are, and face the same way. */
   reshape(hole) {
-    const { place, hole: old } = this;
-    if (place.x) {
-      // It can't have grown past us further than its throat
-      this.hole = hole;
-      return this.settle();
-    }
-    const vectors = [this.heading, this.up, this.velocity];
-    // Stay equally far inside, or if the curved part got smaller, end up at its edge
-    const l = place.l * (hole.edge / old.edge);
+    const { place, hole: old, heading, up, velocity } = this;
+    const before = old.chart(place);
+    const wasOutside = !!place.x;
     this.hole = hole;
-    this.place = { l, n: place.n };
-    [this.heading, this.up, this.velocity] = vectors;
-    this.settle();
+    if (wasOutside || hole.curved) {
+      if (!wasOutside) this.place = { l: place.l * (hole.edge / old.edge), n: place.n }; // equally far inside
+      this.settle();
+    } else {
+      // In front of the closer doorway
+      this.place = { x: [old.toWorld(place)[0], before.y, before.z] };
+    }
+    if (wasOutside && this.place.x) return;
+
+    for (let i = 0; i < 3 && this.place.n && !this.flying; i++) {
+      for (const gradient of ['dy', 'dz']) {
+        const now = this.hole.chart(this.place);
+        if (length(now[gradient]) > 0.2) this.shift(gradient, before[gradient[1]] - now[gradient[1]]);
+      }
+    }
+    const after = this.hole.chart(this.place);
+    if (Math.min(length(before.dy), length(after.dy)) < 0.2) return;
+    const [from, to] = [before, after].map(findAxes);
+    const turn = (v) => from.reduce((sum, axis, i) => add(sum, to[i], dot(v, axis)), [0, 0, 0]);
+    [this.heading, this.up, this.velocity] = [heading, up, velocity].map(turn);
   }
 
   /** Switch between the two ways to describe where we are, if needed. */
@@ -99,10 +112,13 @@ export class Player {
       target = add(target, this.up, speed * ((input.jump ? 1 : 0) - (input.down ? 1 : 0)));
       this.grounded = false;
     }
-    const rising = flying ? 0 : dot(this.velocity, this.up);
-    const across = flying ? this.velocity : add(this.velocity, this.up, -rising);
-    const blend = 1 - Math.exp(-dt * (flying || this.grounded ? GROUND_RESPONSE : AIR_RESPONSE));
-    this.velocity = add(add(across, add(target, across, -1), blend), this.up, rising);
+    // How much weight is there to push off with? Without any we just drift.
+    const weight = Math.min(1, length(this.pull()));
+    const vertical = this.grounded || flying ? this.up : this.findVertical();
+    const rising = flying ? 0 : dot(this.velocity, vertical);
+    const across = flying ? this.velocity : add(this.velocity, vertical, -rising);
+    const blend = 1 - Math.exp(-dt * (flying || this.grounded ? GROUND_RESPONSE : AIR_RESPONSE * weight));
+    this.velocity = add(add(across, add(target, across, -1), blend), vertical, rising);
     if (!flying) this.fall(dt, input);
 
     const pace = length(across);
@@ -118,9 +134,21 @@ export class Player {
     this.dip += this.dipping * dt;
   }
 
-  fall(dt, input) {
+  /** Upward, and as long as gravity is strong. */
+  pull() {
+    return this.realGravity ? this.hole.gravity(this.place, EYE_HEIGHT - CENTER) : this.hole.chart(this.place).dy;
+  }
+
+  /** The way up along which we rise and fall, even if we are not upright yet. */
+  findVertical() {
     const { dy } = this.hole.chart(this.place);
-    this.velocity = add(this.velocity, dy, -GRAVITY * dt);
+    return length(dy) > 0.2 ? normalize(dy) : this.up;
+  }
+
+  fall(dt, input) {
+    // It can pull a bit to the side, but shoes don't slide
+    const pull = this.pull();
+    this.velocity = add(this.velocity, this.grounded ? scale(this.up, length(pull)) : pull, -GRAVITY * dt);
     if (this.place.n && this.feet() < DECK - STEP) {
       // Off the bridge, down in the throat is a point on the sphere. Don't get stuck there.
       this.velocity = add(scale(this.velocity, Math.exp(-dt)), this.place.n, 6 * (Math.sign(this.place.l) || 1) * dt);
@@ -155,6 +183,7 @@ export class Player {
       this.land(to, floor);
       x[1] = (this.grounded ? floor : to) + EYE_HEIGHT;
     }
+    x.splice(0, 3, ...this.hole.pass(this.place.x, x));
     const far = Math.hypot(x[0], x[2]);
     if (far > WORLD_RADIUS) for (const axis of [0, 2]) x[axis] *= WORLD_RADIUS / far;
     this.place = { x };
@@ -184,15 +213,16 @@ export class Player {
 
   /** Decides if the feet are on the floor, and softens the landing. */
   land(feet, floor) {
-    const rising = dot(this.velocity, this.up);
-    const stays = this.grounded && rising <= 0 && feet - floor < 0.1; // also when walking down a ramp
-    if (feet > floor && !stays) {
+    const vertical = this.grounded ? this.up : this.findVertical();
+    const rising = dot(this.velocity, vertical);
+    const stays = this.grounded && feet - floor < 0.1; // also when walking down a ramp
+    if (!stays && (feet > floor || rising > 0)) {
       this.grounded = false;
       return;
     }
     if (!this.grounded) this.dipping -= 0.35 * rising;
     this.grounded = true;
-    this.velocity = add(this.velocity, this.up, -rising);
+    this.velocity = add(this.velocity, vertical, -rising);
   }
 
   go(step) {
@@ -217,13 +247,15 @@ export class Player {
   straighten(dt, real) {
     const strength = length(real);
     const ahead = this.place.x || !this.ahead ? this.forward : this.ahead;
+    // Quickly if we stand on something. In the air it takes a while, in case we go over the top.
+    const rate = this.flying ? 1.5 : this.grounded || this.place.x ? 25 : 5;
     if (strength > 0.05) {
       const target = scale(real, 1 / strength);
       const angle = Math.acos(clamp(dot(this.up, target), 1));
       let aside = without(target, this.up);
       // Exactly the wrong way up: tip over forward
       if (length(aside) < 1e-3) aside = this.heading;
-      const turn = angle * (1 - Math.exp(-dt * strength * (this.flying ? 1.5 : 25)));
+      const turn = angle * (1 - Math.exp(-dt * strength * rate));
       this.up = normalize(add(scale(this.up, Math.cos(turn)), normalize(aside), Math.sin(turn)));
     } else this.up = normalize(this.up);
     if (this.flying) {
@@ -234,6 +266,13 @@ export class Player {
     }
     this.heading = normalize(without(this.heading, this.up));
   }
+}
+
+/** Directions along the bridge, upward and to the side. */
+function findAxes({ dx, dy }) {
+  const up = normalize(dy);
+  const along = normalize(without(dx, up));
+  return [along, up, cross(along, up)];
 }
 
 const clamp = (value, most) => Math.max(-most, Math.min(most, value));

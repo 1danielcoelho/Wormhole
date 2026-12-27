@@ -316,7 +316,7 @@ uniform mat3 uView; // right, up and backward
 uniform bool uInside; // is the camera in a ball? Then uN and uL are where it is, else uCamera
 uniform vec3 uCamera, uN;
 uniform float uL;
-uniform bool uBend, uThroatGrid, uMouthGrid, uEdgeGrid;
+uniform bool uCurved, uThroatGrid, uMouthGrid, uEdgeGrid;
 ${space}
 ${things}
 ${looks}
@@ -327,6 +327,21 @@ void grid(vec3 n, vec3 color, float width) {
   float a = 0.85 * globe(n, width);
   glass += clear * a * color;
   clear *= 1.0 - a;
+}
+
+/** The same on a doorway, for when space isn't curved. */
+void squares(vec2 p, vec3 color) {
+  float a = 0.85 * max(line(2.0 * p.x, 0.025), line(2.0 * p.y, 0.025));
+  glass += clear * a * color;
+  clear *= 1.0 - a;
+}
+
+/** When a ray gets to the doorway at a mouth. It has a thin frame. */
+float reachDoor(vec3 o, vec3 d, inout Hit hit) {
+  float t = -o.x / d.x;
+  float away = length(o.yz + t * d.yz);
+  plane(t, away > uRadius && away < uRadius + 0.06, vec3(0.05), vec3(d.x > 0.0 ? -1.0 : 1.0, 0.0, 0.0), hit);
+  return t > 0.0 && away <= uRadius ? t : 1e9;
 }
 
 void main() {
@@ -356,7 +371,7 @@ void main() {
 
     if (!inside) {
       if (++flights > 10) break;
-#ifndef CHECK
+#if !defined(CHECK)
       float down = -o.y / d.y;
       if (down > 0.0 && down < hit.t) {
         vec2 p = o.xz + down * d.xz;
@@ -402,32 +417,41 @@ void main() {
       if (before.x * n.x < 0.0 && abs(d.x) > 1.0) hit.t = 0.0;
     }
 
-#ifndef CHECK
+#if !defined(CHECK) || CHECK == 2
     float reach = wasInside ? 1e3 : ${float(BRIDGE_END)};
     walkway(o - vec3(0.0, ${float(DECK)}, 0.0), d, vec2(-reach, reach),
       wasInside ? vec2(0.0) : vec2(-${float(HALF_WIDTH)}, ${float(HALF_WIDTH)}), hit);
+#endif
+#if !defined(CHECK)
     people(o, d, side, isA, toSun || travelled > 0.6, hit);
 #endif
 
     if (!wasInside) {
       // Does it get to one of the mouths first?
-      float size = uBend ? ball() : uRadius;
       vec3 a = o - A, b = o - B;
-      float da = dot(a, d), db = dot(b, d);
-      float ea = da * da - dot(a, a) + size * size, eb = db * db - dot(b, b) + size * size;
-      float ta = ea > 0.0 ? -da - sqrt(ea) : -1.0, tb = eb > 0.0 ? -db - sqrt(eb) : -1.0;
-      if (ta < 0.0) ta = 1e9;
-      if (tb < 0.0) tb = 1e9;
+      float ta, tb;
+      if (uCurved) {
+        float da = dot(a, d), db = dot(b, d);
+        float ea = da * da - dot(a, a) + ball() * ball(), eb = db * db - dot(b, b) + ball() * ball();
+        ta = ea > 0.0 ? -da - sqrt(ea) : -1.0;
+        tb = eb > 0.0 ? -db - sqrt(eb) : -1.0;
+        if (ta < 0.0) ta = 1e9;
+        if (tb < 0.0) tb = 1e9;
+      } else {
+        ta = reachDoor(a, d, hit);
+        tb = reachDoor(b, d, hit);
+      }
       float t = min(ta, tb);
-#ifdef CHECK
-      if (t > 1e8) {
-        result = vec4(d, float(i));
+#if defined(CHECK)
+      if (t > min(hit.t, 1e8)) {
+        result = CHECK == 2 ? vec4(o + hit.t * d, hit.t < 9e3 ? 1.0 : 0.0) : vec4(d, float(i));
         return;
       }
 #endif
-      if (toSun) {
-        if (hit.t < 9e3 || (!uBend && t < 1e8)) sunlight = vec3(0.0);
-        else if (uBend) sunlight *= passMouth(a) * passMouth(b);
+      // Sunlight goes straight through doorways, and arrives in the same direction
+      if (toSun && (uCurved || hit.t < 9e3 || t > 1e8)) {
+        if (hit.t < t && hit.t < 9e3) sunlight = vec3(0.0);
+        else if (uCurved) sunlight *= passMouth(a) * passMouth(b);
         light += sunlight;
         done = true;
       } else if (t > min(hit.t, 1e8)) {
@@ -449,15 +473,13 @@ void main() {
         isA = ta < tb;
         vec3 q = o + t * d - (isA ? A : B);
         travelled += t;
-        n = q / size;
-        if (!uBend) {
-          // As if the mouths were two holes that are glued together: out at the mirrored place
-          vec3 at = isA ? n : mirror(n);
-          if (uThroatGrid) grid(at, vec3(0.1, 0.8, 0.25), 0.03);
-          else if (uMouthGrid) grid(at, isA ? WARM : COOL, 0.03);
-          d = mirror(d - 2.0 * dot(d, n) * n);
-          o = (isA ? B : A) + 1.0001 * mirror(q);
+        if (!uCurved) {
+          if (!toSun && uThroatGrid) squares(q.yz, vec3(0.1, 0.8, 0.25));
+          else if (!toSun && uMouthGrid) squares(q.yz, isA ? WARM : COOL);
+          o = (isA ? B : A) + q;
+          o.x = (isA ? B : A).x + (d.x > 0.0 ? 1e-4 : -1e-4);
         } else {
+          n = q / ball();
           l = isA ? edge() : -edge();
           if (!isA) { n = mirror(n); d = mirror(d); d -= 2.0 * dot(d, n) * n; }
           if (uEdgeGrid) grid(n, vec3(0.75), 0.02);
@@ -466,6 +488,11 @@ void main() {
         }
       }
     } else if (hit.t > 0.0 && hit.t <= 1.0) {
+#if defined(CHECK)
+      // The last step can end a bit outside
+      result = vec4(o + hit.t * d, abs(mix(l1, l, hit.t)) > edge() ? 1.0 : 2.0);
+      return;
+#endif
       shade(o + hit.t * d, hit, light, sunlight);
       // We don't follow sunlight in here. This only makes sure that the edge doesn't show.
       light += sunlight * mix(1.0, passMouth(ball() * (isA ? n : mirror(n))), abs(slopeAt(l)));
@@ -489,7 +516,7 @@ void main() {
     }
     if (done) break;
   }
-#ifdef CHECK
+#if defined(CHECK)
   result = vec4(0.0, 0.0, 0.0, -1.0);
 #else
   vec3 color = glass + clear * light;

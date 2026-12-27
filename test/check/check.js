@@ -1,11 +1,13 @@
 // Compares where the shader sends rays, in a real browser, with the geometry in space.js. That in
 // turn is compared with the metric itself in test/space.test.js. The two share no equations: the
 // shader uses that light stays in a plane, while space.js turns directions step by step.
+// The same for the bridge: where in the throat does each ray hit it first?
 // Then it walks through and looks for sudden changes in the picture, and measures the speed.
-// Usage: npm run check [accuracy | seams | speed] (needs Chrome and a GPU)
+// Usage: npm run check [accuracy | bridge | seams | speed] (needs Chrome and a GPU)
 
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { DECK, DECK_THICKNESS, HALF_WIDTH, RAIL } from '../../src/scene.js';
 import { Wormhole } from '../../src/space.js';
 import { add, cross, length, normalize, scale, without } from '../../src/vector.js';
 import { openPage } from './browser.js';
@@ -23,12 +25,12 @@ const WALKS = {
   'in the middle': { shape: SHAPES.normal, z: 0 },
   'at the side': { shape: SHAPES.normal, z: -0.5 },
   'where space curves suddenly': { shape: { radius: 1.6, length: 0, width: 0.4 }, z: 0.3 },
-  'without the bending of light': { shape: SHAPES.normal, z: 0.2, bend: false },
+  'a doorway in flat space': { shape: SHAPES.normal, z: 0.2, curved: false },
 };
 
 // All of this runs at the same time, as the reference is slow. Speed comes after that, alone.
 if (part !== 'speed' && !only) {
-  const jobs = [['accuracy', SHAPES], ['seams', WALKS]].filter(([name]) => !part || part === name)
+  const jobs = [['accuracy', SHAPES], ['bridge', SHAPES], ['seams', WALKS]].filter(([name]) => !part || part === name)
     .flatMap(([name, cases]) => Object.keys(cases).map((which) => [name, which]));
   const codes = await Promise.all(jobs.map((job) => new Promise((done) => {
     spawn(process.execPath, [fileURLToPath(import.meta.url), ...job], { stdio: 'inherit' }).on('exit', done);
@@ -82,15 +84,45 @@ function follow(hole, place, direction) {
   return last && null;
 }
 
+/** Where a ray that starts in a ball first hits the bridge in there. Null if it gets out, undefined if it stays. */
+function findBridge(hole, { l, n }, direction) {
+  let state = { place: { l, n }, vectors: [direction] };
+  let before = hole.chart(state.place);
+  for (let i = 0; i < 12000; i++) {
+    state = hole.move(state.place, scale(state.vectors[0], 0.004), state.vectors);
+    if (Math.abs(state.place.l) > hole.edge) return null;
+    const now = hole.chart(state.place);
+    if (now.side === before.side && Math.abs(now.x - before.x) < 1) {
+      let first = null;
+      const pass = (axis, value, isThere) => {
+        const at = (value - before[axis]) / (now[axis] - before[axis]);
+        if (!(at >= 0 && at <= 1) || (first && first.at < at)) return;
+        const p = ['x', 'y', 'z'].map((name) => before[name] + at * (now[name] - before[name]));
+        if (isThere(p)) first = { at, p, side: now.side };
+      };
+      for (const y of [DECK, DECK - DECK_THICKNESS]) pass('y', y, (p) => Math.abs(p[2]) < HALF_WIDTH);
+      for (const z of [HALF_WIDTH, -HALF_WIDTH]) {
+        pass('z', z, ([x, y]) => {
+          const up = y - DECK;
+          const post = Math.abs(x / 1.5 - Math.floor(x / 1.5) - 0.5) < 0.018;
+          return up > -DECK_THICKNESS && (up < 0 || (up < RAIL && (up > RAIL - 0.06 || Math.abs(up - 0.5) < 0.02 || post)));
+        });
+      }
+      if (first) return first;
+    }
+    before = now;
+  }
+}
+
 try {
   if (part === 'seams') {
-    const { shape, z, bend = true } = WALKS[only];
+    const { shape, z, curved = true } = WALKS[only];
     const [jump, where, count] = await page.evaluate(`(() => {
       const { player, ui, view, advance, draw } = wormhole;
       const [width, height] = [200, 112];
       view.renderer.setAnimationLoop(null);
       for (const [id, value] of Object.entries(${JSON.stringify(shape)})) document.getElementById(id).value = value;
-      for (const [id, on] of Object.entries({ bend: ${bend}, walker: false })) document.getElementById(id).checked = on;
+      for (const [id, on] of Object.entries({ curved: ${curved}, walker: false })) document.getElementById(id).checked = on;
       ui.read();
       view.resolution.ratio = 1;
       view.resize();
@@ -104,16 +136,67 @@ try {
         draw();
         small.drawImage(view.renderer.domElement, 0, 0, width, height);
         const { data } = small.getImageData(0, 0, width, height);
-        if (last) frames.push([data.reduce((sum, v, k) => sum + Math.abs(v - last[k]), 0) / data.length, JSON.stringify(player.place)]);
+        if (last) frames.push([data.reduce((sum, v, k) => sum + Math.abs(v - last[k]), 0) / data.length, JSON.stringify(player.place), !!player.place.l || player.place.x?.[0] > 0]);
         last = data;
       }
       // Compared to the changes just before and after
       const jumps = frames.slice(2, -2).map(([change, place], i) => [change / Math.max(0.5, (frames[i][0] + frames[i + 4][0]) / 2), place]);
-      return [...jumps.sort((a, b) => b[0] - a[0])[0], frames.filter(([, place]) => place.includes('l')).length];
+      return [...jumps.sort((a, b) => b[0] - a[0])[0], frames.filter(([, , beyond]) => beyond).length];
     })()`);
     const ok = jump < 2 && count > 20;
     if (!ok) failures++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} walking through ${only}: no frame changes more than ${jump.toFixed(1)} times as much as those around it, ${where}`);
+  } else if (part === 'bridge') {
+    const [width, height] = [40, 24];
+    const shape = SHAPES[only];
+    const hole = new Wormhole(shape);
+    // From where we stand on it: on both sides of the middle, in all directions
+    for (const [name, l, toward] of [
+      ['ahead', 0.3, [-1, 0.1, 0.1]], ['down', -0.4, [0.5, -1, 0.1]], ['to the side', 0.2, [0.1, 0.1, 1]], ['up', 0.9 * hole.half + 0.1, [0.3, 1, -0.2]],
+    ]) {
+      const r = hole.r(l);
+      const at = [0.75 / r, 0.2 / r];
+      const camera = inside(l, [Math.sqrt(1 - at[0] ** 2 - at[1] ** 2), ...at], toward);
+      const { heading, up, place } = camera;
+      const right = cross(heading, up);
+      const pixels = await call('capture', { shape, ...camera, width, height, check: 2 });
+      const tally = { same: 0, edge: 0, wrong: 0, sensitive: 0 };
+      const errors = [];
+      for (let i = 0; i < width * height; i++) {
+        const [x, y] = [(2 * (i % width) + 1 - width) / width, (2 * Math.floor(i / width) + 1 - height) / width];
+        const aim = (dx, dy) => findBridge(hole, place, normalize(add(add(heading, right, x + dx), up, y + dy)));
+        const [a, b, c, where] = pixels.slice(4 * i, 4 * i + 4);
+        // Around the middle, both mouths have their own x for the same place
+        const apart = (hit) => {
+          if (hit === undefined || !hit !== (where !== 2)) return Infinity;
+          if (!hit) return 0;
+          const shift = 26 + 2 * hit.side * hole.offset;
+          return Math.min(...[-shift, 0, shift].map((by) => length(add(hit.p, [a + by, b, c], -1))));
+        };
+        const expected = aim(0, 0);
+        if (expected === undefined || where < 0) { tally.sensitive++; continue; }
+        const tiny = 1e-5;
+        const near = [aim(tiny, 0), aim(0, tiny)].filter((hit) => hit && expected);
+        const growth = Math.max(1, ...near.map((hit) => length(add(hit.p, expected.p, -1)) / tiny).filter((g) => g < 1e4));
+        // As an angle by which the ray would have to start differently
+        const error = apart(expected) / growth;
+        if (error < 1e-3) {
+          tally.same++;
+          if (expected) errors.push(error);
+        } else {
+          // Next to the edge of something? Then a ray right beside it hits the same as in the shader. Those
+          // that only just miss the bridge can hit it one turn later, so some have to be very close.
+          const isClose = [2e-3, 5e-4, 1e-4, 2e-5].some((by) => [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]
+            .some(([p, q]) => { const off = apart(aim(p * by, q * by)); return off / growth < 4e-3 || off < 0.03; }));
+          tally[isClose ? 'edge' : 'wrong']++;
+        }
+      }
+      errors.sort((p, q) => p - q);
+      const ok = errors.length > 50 && tally.wrong <= 0.002 * width * height && tally.edge < 0.05 * width * height && tally.sensitive < 0.1 * width * height;
+      if (!ok) failures++;
+      console.log(`${ok ? 'ok  ' : 'FAIL'} ${only}, looking ${name}: ${tally.same} of ${width * height} rays agree, ${errors.length} of them hit the bridge, `
+        + `95% within ${errors[Math.floor(0.95 * errors.length)]?.toExponential(1)} rad. ${tally.edge} at edges, ${tally.sensitive} went around too often, ${tally.wrong} wrong`);
+    }
   } else if (only) {
     const [width, height] = [24, 14];
     for (const [shapeName, shape] of [[only, SHAPES[only]]]) {

@@ -12,8 +12,8 @@ const MOST_PIXELS = 3840 * 2160;
 const NOWHERE = [0, 0, 0, 0];
 
 export class View {
-  /** `check` draws where rays end up instead of colours, see test/check. */
-  constructor(canvas, { check = false } = {}) {
+  /** `check` draws where rays end up instead of colours: 1 for their directions, 2 for where they hit the bridge, and in w if that is nowhere, outside or inside. */
+  constructor(canvas, { check = 0 } = {}) {
     this.fov = 95;
     // Several pixels for each of the screen's, if possible, for smooth edges
     this.resolution = new Resolution(Math.min(2, Math.sqrt(MOST_PIXELS / (innerWidth * innerHeight))));
@@ -23,7 +23,7 @@ export class View {
     const { Vector2, Vector3, Vector4, Matrix3 } = THREE;
     const uniforms = {
       uSize: new Vector2(), uZoom: 1, uView: new Matrix3(), uCamera: new Vector3(), uN: new Vector3(), uL: 0, uInside: false,
-      uRadius: 1, uHalf: 1, uWidth: 1, uBend: true,
+      uRadius: 1, uHalf: 1, uWidth: 1, uCurved: true,
       uThroatGrid: false, uMouthGrid: false, uEdgeGrid: false, uSkyGrid: false, uGroundGrid: false, uShowHouses: true,
       uFeet: Array.from({ length: 4 }, () => new Vector4()), uPose: [new Vector4(-1, 0, 0, 1), new Vector4(-1, 0, 0, 1)],
       ...WORLD, uSunlight: this.sunlight,
@@ -33,7 +33,7 @@ export class View {
       vertexShader: fullscreenVertex,
       fragmentShader: traceFragment,
       uniforms: Object.fromEntries(Object.entries(uniforms).map(([name, value]) => [name, { value }])),
-      defines: check ? { CHECK: 1 } : {},
+      defines: check ? { CHECK: check } : {},
       depthTest: false,
       depthWrite: false,
     });
@@ -53,16 +53,12 @@ export class View {
     if (this.resolution.update(elapsed)) this.resize();
   }
 
-  setScene(player, walker, { effects, show }) {
+  setScene(player, walker, { show }) {
     const { uniforms } = this.material;
     const set = (name, value) => (uniforms[name].value = value);
     const { hole } = player;
-    const { bend } = effects;
-    const camera = player.camera();
-    // Without the bending, the balls around the mouths are as flat as the rest
-    const place = bend ? camera.place : { x: hole.toWorld(camera.place) };
-    const turn = (v) => (bend ? v : hole.directionToWorld(camera.place, v));
-    uniforms.uView.value.fromArray([...turn(camera.right), ...turn(camera.up), ...turn(camera.back)]);
+    const { place, right, up, back } = player.camera();
+    uniforms.uView.value.fromArray([...right, ...up, ...back]);
     set('uZoom', Math.tan((this.fov * Math.PI) / 360));
     set('uInside', !place.x);
     if (place.x) uniforms.uCamera.value.set(...place.x);
@@ -72,13 +68,15 @@ export class View {
     }
     if (this.hole !== hole) {
       this.hole = hole;
-      this.sunlight.image.data.set(Array.from(buildSunlight(hole), (v) => THREE.DataUtils.toHalfFloat(v)));
-      this.sunlight.needsUpdate = true;
+      if (hole.curved) {
+        this.sunlight.image.data.set(Array.from(buildSunlight(hole), (v) => THREE.DataUtils.toHalfFloat(v)));
+        this.sunlight.needsUpdate = true;
+      }
     }
     set('uRadius', hole.radius);
     set('uHalf', hole.half);
     set('uWidth', hole.width);
-    set('uBend', bend);
+    set('uCurved', hole.curved);
     set('uThroatGrid', show.throatGrid);
     set('uMouthGrid', show.mouthGrid);
     set('uEdgeGrid', show.edgeGrid);
@@ -87,8 +85,8 @@ export class View {
     set('uShowHouses', show.houses);
 
     const { s } = walker;
-    const [a, b] = show.walker ? findImages(hole, bend, { s, side: 1, y: DECK, z: LANE }) : [NOWHERE, NOWHERE];
-    const { images, facing, side } = findBody(player, bend);
+    const [a, b] = show.walker ? findImages(hole, { s, side: 1, y: DECK, z: LANE }) : [NOWHERE, NOWHERE];
+    const { images, facing, side } = findBody(player);
     const visible = show.body && !player.flying;
     const all = [a, b, ...images.map((image) => (visible ? image : NOWHERE))];
     uniforms.uFeet.value.forEach((feet, i) => feet.set(...all[i]));

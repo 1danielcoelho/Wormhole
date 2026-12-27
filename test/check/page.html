@@ -9,25 +9,26 @@
   import * as THREE from 'three';
   import { Player } from '../../src/player.js';
   import { Wormhole } from '../../src/space.js';
-  import { EFFECTS, SHOWN } from '../../src/ui.js';
+  import { SHOWN } from '../../src/ui.js';
   import { View } from '../../src/view.js';
   import { Walker } from '../../src/walker.js';
 
   const only = (names, on) => Object.fromEntries(names.map((name) => [name, on.includes(name)]));
-  const prepare = (view, { shape, place, heading, up, pitch = 0, fov = 90, show = [], effects = EFFECTS, walkerAt = 5 }) => {
+  const prepare = (view, { shape, place, heading, up, pitch = 0, fov = 90, show = [], walkerAt = 5 }) => {
     const hole = new Wormhole(shape);
     const player = new Player(hole, [0, 1.65, 10]);
     Object.assign(player, { place, heading, up, pitch });
     const walker = new Walker(hole, 0);
     walker.s = walkerAt;
     view.fov = fov;
-    view.setScene(player, walker, { effects: only(EFFECTS, effects), show: only(SHOWN, show) });
+    view.setScene(player, walker, { show: only(SHOWN, show) });
   };
 
-  /** Where the rays of all pixels go: their direction in the end, and how many rounds that took. */
-  const checking = new View(document.getElementById('view'), { check: true });
+  /** Where the rays of all pixels go: their direction in the end, or where they hit the bridge. See View. */
+  let checking = null;
   window.capture = (options) => {
-    const { width, height } = options;
+    const { width, height, check = 1 } = options;
+    checking ??= new View(document.getElementById('view'), { check });
     prepare(checking, options);
     const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, depthBuffer: false });
     checking.draw(target);

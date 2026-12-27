@@ -20,7 +20,9 @@ const SHOTS = {
   side: SIDE,
   sideGrid: SIDE + grids,
   sideEdge: SIDE + set('edgeGrid', true),
-  sideFlat: SIDE + set('bend', false),
+  sideDoorway: SIDE + set('curved', false),
+  doorway: at(-9.5, EYE, 0.3, WEST) + walkerAt(3.5) + set('curved', false),
+  doorwayGrid: at(-9.5, 1.65, 6, 0.6, 0.2) + set('curved', false) + set('throatGrid', true),
   sideShort: SIDE + set('length', 0),
   sideLong: SIDE + set('length', 12),
   above: at(0, 22, 30, 0, -0.55) + set('fly', true),
@@ -31,7 +33,7 @@ const SHOTS = {
   insideBack: inside(0, 0, WEST, 0) + walkerAt(-2),
   insideGrid: set('length', 12) + 'ui.read();' + inside(4, 0, 0) + walkerAt(-1) + grids,
   insideDown: inside(0.2, 0, 0.3, -1.1) + walkerAt(3),
-  insideFlat: set('bend', false) + inside(0.5, 0, 0) + walkerAt(-3),
+  insideSide: inside(0.2, 0, WEST) + walkerAt(3),
   ends: at(-31, 4, 9, -0.9, 0.05) + set('fly', true),
 };
 

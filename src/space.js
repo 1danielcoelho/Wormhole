@@ -12,13 +12,14 @@
 // Directions in the ball are ordinary vectors V too: the part along n is the part along l, and the
 // rest is along the sphere. Around mouth A that is simply the direction in the world.
 
-import { add, cross, dot, length, normalize, scale } from './vector.js';
+import { add, cross, dot, length, normalize, scale, without } from './vector.js';
 
 export const HEIGHT = 5; // m, of the middle of both mouths
 export const A = [-13, HEIGHT, 0];
 export const B = [13, HEIGHT, 0];
 
 const MARGIN = 0.02; // m around the ball in which places still count as inside
+const GRAVITY_STEPS = 400;
 const mirror = (v) => [-v[0], v[1], v[2]];
 
 export class Wormhole {
@@ -31,6 +32,54 @@ export class Wormhole {
     this.edge = this.half + width; // l at which space becomes flat
     this.ball = radius + width / 2; // r there
     this.offset = this.edge - this.ball; // l - r everywhere outside
+    this.curved = true;
+    this.findGravity();
+  }
+
+  /**
+   * Far away, gravity pulls down evenly. Its potential in the wormhole has to be f(l) times the
+   * height n.y of the direction, with (r² f')' = 2 f so that no gravity appears out of nothing. As
+   * both mouths are equally high, f is the same on both sides. Outside, f = r + dipole / r².
+   */
+  findGravity() {
+    const step = this.edge / GRAVITY_STEPS;
+    let [f, flow] = [1, 0]; // flow is r² f'
+    const values = [[f, 0]];
+    for (let i = 0; i < GRAVITY_STEPS; i++) {
+      const l = i * step;
+      const middle = f + (0.5 * step * flow) / this.r(l) ** 2;
+      const half = flow + step * f;
+      f += (step * half) / this.r(l + step / 2) ** 2;
+      flow += 2 * step * middle;
+      values.push([f, flow]);
+    }
+    const { ball } = this;
+    const strength = ((2 * f) / ball + flow / ball ** 2) / 3; // in these units, far away
+    this.dipole = (f / strength - ball) * ball ** 2;
+    this.potential = values.map((pair) => pair.map((v) => v / strength));
+  }
+
+  /**
+   * Which way is up for something falling, and how strong gravity is there compared to normal.
+   * `below` is how much lower than `place` its centre is.
+   */
+  gravity(place, below = 0) {
+    if (place.x) {
+      let up = [0, 1, 0];
+      for (const mouth of [A, B]) {
+        const from = add(add(place.x, mouth, -1), [0, 1, 0], -below);
+        const r = Math.max(length(from), this.ball);
+        up = add(add(up, [0, 1, 0], this.dipole / r ** 3), from, (-3 * this.dipole * from[1]) / r ** 5);
+      }
+      return up;
+    }
+    const { l, n } = place;
+    const r = this.r(l);
+    const at = Math.min(1, Math.abs(l) / this.edge) * GRAVITY_STEPS;
+    const i = Math.min(GRAVITY_STEPS - 1, Math.floor(at));
+    const [f, flow] = [0, 1].map((k) => this.potential[i][k] + (at - i) * (this.potential[i + 1][k] - this.potential[i][k]));
+    const height = Math.max(-1, n[1] - below / r);
+    return add(scale(without([0, 1, 0], n), f / r), n, (Math.sign(l) * flow * height) / r ** 2);
   }
 
   /** How far we are through the curved part: 0 in the throat, 1 in flat space. */
@@ -65,9 +114,15 @@ export class Wormhole {
   convert(place, vectors = []) {
     if (place.x) {
       for (const mouth of [A, B]) {
-        const from = add(place.x, mouth, -1);
-        const r = length(from);
+        let from = add(place.x, mouth, -1);
+        let r = length(from);
         if (r > this.ball + MARGIN) continue;
+        if (r < this.radius) {
+          // Only after the wormhole changed. Go to the throat, at the same height above the bridge.
+          r = this.radius;
+          from = [Math.sign(from[0]) * Math.sqrt(Math.max(0, r * r - from[1] ** 2 - from[2] ** 2)), from[1], from[2]];
+          from = scale(normalize(from), r);
+        }
         const l = this.lAt(r);
         if (mouth === A) return { place: { l, n: scale(from, 1 / r) }, vectors };
         const n = mirror(scale(from, 1 / r));
@@ -82,13 +137,15 @@ export class Wormhole {
   /** Where a place would be if the ball around the mouth were flat. Exact at its edge and outside. */
   toWorld({ x, l, n }) {
     if (x) return x;
-    // Never quite on the throat itself, or rounding would decide which side of it we see
-    const r = Math.max(this.r(l), this.radius + 0.002);
-    return l >= 0 ? add(A, n, r) : add(B, mirror(n), r);
+    return l >= 0 ? add(A, n, this.r(l)) : add(B, mirror(n), this.r(l));
   }
 
   directionToWorld({ x, l, n }, v) {
     return x || l >= 0 ? v : mirror(flip(v, n));
+  }
+
+  pass(from, to) {
+    return to;
   }
 
   /** Go straight ahead by `step`. `vectors` are carried along without turning them. */
@@ -151,3 +208,37 @@ export class Wormhole {
 
 /** Reverses the part along n: the way out of mouth B is the way towards smaller l. */
 const flip = (v, n) => add(v, n, -2 * dot(v, n));
+
+/**
+ * The same without any curvature: the mouths are flat round doorways without thickness. Whatever
+ * goes into one comes out of the other, and all of space is ordinary.
+ */
+export class Doorways {
+  constructor(radius) {
+    Object.assign(this, { radius, length: 0, width: 0, half: 0, edge: 0, ball: 0, offset: 0, curved: false });
+  }
+
+  convert(place, vectors = []) {
+    return { place, vectors };
+  }
+
+  move({ x }, step, vectors = []) {
+    return { place: { x: this.pass(x, add(x, step)) }, vectors };
+  }
+
+  /** Where we end up when going straight from one point to another. */
+  pass(from, to) {
+    for (const [mouth, other] of [[A, B], [B, A]]) {
+      const [before, after] = [from[0] - mouth[0], to[0] - mouth[0]];
+      if (before >= 0 === after >= 0) continue;
+      const at = add(from, add(to, from, -1), before / (before - after));
+      if (Math.hypot(at[1] - mouth[1], at[2] - mouth[2]) < this.radius) return add(to, add(other, mouth, -1));
+    }
+    return to;
+  }
+
+  gravity() {
+    return [0, 1, 0];
+  }
+}
+Doorways.prototype.chart = Wormhole.prototype.chart;

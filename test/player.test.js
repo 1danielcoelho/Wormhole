@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EYE_HEIGHT, Player } from '../src/player.js';
 import { DECK, SOLIDS } from '../src/scene.js';
-import { A, B, Wormhole } from '../src/space.js';
-import { cross, dot, length } from '../src/vector.js';
+import { A, B, Doorways, Wormhole } from '../src/space.js';
+import { cross, dot, length, normalize } from '../src/vector.js';
 import { Walker } from '../src/walker.js';
 
 const SHAPE = { radius: 2.2, length: 3, width: 2.4 };
@@ -139,5 +139,84 @@ test('nothing solid but the bridge reaches into the balls around the mouths', ()
       const y = Math.min(hi(x, z), mouth[1]);
       assert.ok(Math.hypot(x - mouth[0], y - mouth[1], z - mouth[2]) > largest, `${min} to ${max}`);
     }
+  }
+});
+
+test('doorways can be walked through both ways, without getting stuck', () => {
+  for (const [from, yaw, out] of [[-10, WEST, 13], [15, WEST, -13], [10, -WEST, -13], [-16, -WEST, 13]]) {
+    const player = new Player(new Doorways(2.2), onDeck(from, 0.3), yaw);
+    const { heading } = player;
+    let steps = 0;
+    while (Math.abs(player.place.x[0] - out) > 0.5 && steps++ < 300) player.update(1 / 60, { ...IDLE, forward: 1 });
+    assert.ok(steps < 300, `${from} to ${player.place.x}`);
+    near(player.place.x[1], DECK + EYE_HEIGHT, 1e-6);
+    assert.ok(length(heading.map((v, i) => v - player.heading[i])) < 1e-9);
+  }
+});
+
+test('curved space can be switched off and on anywhere in the wormhole', () => {
+  for (const long of [0, 3, 20]) {
+    for (let l = -long / 2 - 2.3; l < long / 2 + 2.3; l += 0.37) {
+      const hole = new Wormhole({ ...SHAPE, length: long });
+      const player = new Player(hole, onDeck(0), WEST);
+      player.place = { l, n: [Math.sqrt(1 - (0.75 ** 2 + 0.25) / hole.r(l) ** 2), 0.75 / hole.r(l), 0.5 / hole.r(l)] };
+      walk(player, 0.3, {});
+      const aside = () => {
+        const { dx, dy } = player.hole.chart(player.place);
+        return dot(player.heading, normalize(cross(dx, dy)));
+      };
+      const facing = aside();
+      for (let i = 0; i < 6; i++) {
+        player.reshape(i % 2 ? hole : new Doorways(SHAPE.radius));
+        walk(player, 0.5, {});
+        near(player.hole.chart(player.place).y, DECK + EYE_HEIGHT, 0.02, `still on the bridge, from ${l} of ${long}`);
+      }
+      player.reshape(new Doorways(SHAPE.radius));
+      near(aside(), facing, 0.03, 'still facing the same way along the bridge');
+      assert.ok(player.heading[0] < 0);
+      const before = player.place.x[0];
+      walk(player, 1, { forward: 1 });
+      assert.ok(Math.abs(player.place.x[0] - before) > 1.5, 'not stuck');
+    }
+  }
+});
+
+test('in weak gravity jumps are higher, and still end on a bridge', () => {
+  const jump = (long, realGravity) => {
+    const player = new Player(new Wormhole({ ...SHAPE, length: long }), onDeck(0), WEST);
+    player.place = { l: 0.1, n: [Math.sqrt(1 - (0.75 / 2.2) ** 2), 0.75 / 2.2, 0] };
+    player.realGravity = realGravity;
+    walk(player, 0.5, {});
+    assert.ok(player.grounded);
+    player.update(1 / 60, { ...IDLE, jump: true });
+    let [time, highest] = [0, 0];
+    while (!player.grounded && time < 20) {
+      walk(player, 0.01, {});
+      time += 1 / 60;
+      highest = Math.max(highest, player.hole.chart(player.place).y - DECK - EYE_HEIGHT);
+    }
+    near(player.hole.chart(player.place).y, DECK + EYE_HEIGHT, 1e-3, 'back on a bridge');
+    walk(player, 0.5, {});
+    assert.ok(player.up[1] > 0.5, `upright: ${player.up}`);
+    return { time, highest, side: player.hole.chart(player.place).side };
+  };
+  const normal = jump(3, false);
+  near(normal.highest, 0.8, 0.25);
+  for (const long of [0, 3, 12, 20]) {
+    const { time, highest } = jump(long, true);
+    assert.ok(highest > normal.highest * 1.1 && time < 10, `${long}: ${highest} m, ${time} s`);
+  }
+});
+
+test('nobody slides along the bridge while standing', () => {
+  for (const [long, l] of [[0, 0.2], [0, 1.4], [0, -1.8], [3, 0.5], [3, 2.6], [12, -7]]) {
+    const player = new Player(new Wormhole({ ...SHAPE, length: long }), onDeck(0), WEST);
+    const r = player.hole.r(l);
+    player.place = { l, n: [Math.sqrt(1 - (0.75 ** 2 + 0.25) / r ** 2), 0.75 / r, 0.5 / r] };
+    walk(player, 1, {});
+    const { x, z } = player.hole.chart(player.place);
+    walk(player, 3, {});
+    const after = player.hole.chart(player.place);
+    near(Math.hypot(after.x - x, after.z - z), 0, 0.005, `slid at ${l} of ${long}`);
   }
 });

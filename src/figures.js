@@ -11,22 +11,18 @@ const REACH = 1; // m, more than anyone's arms and legs
 const NOWHERE = [0, 0, 0, 0];
 
 /** `s` and `side` as in Wormhole.chart, for someone on the bridge. */
-export function findImages(hole, bend, { s, side, y, z }) {
+export function findImages(hole, { s, side, y, z }) {
   const image = (mouth, x, w) => [mouth[0] + x, y, z, w];
   if (Math.abs(s) > hole.edge + REACH) {
     return s > 0
       ? [image(A, side * (s - hole.offset), 2), NOWHERE]
       : [NOWHERE, image(B, side * (s + hole.offset), 2)];
   }
-  if (bend) return [image(A, side * (s - hole.offset), 1), image(B, side * (s + hole.offset), 1)];
-  // Without the bending there is no room for the throat: they wait at the mouths until they are through
-  const past = Math.min(hole.r(s) - hole.radius, hole.radius);
-  const [a, b] = s > 0 ? [past, -past] : [-past, past];
-  return [image(A, side * (hole.radius + a), 1), image(B, -side * (hole.radius + b), 1)];
+  return [image(A, side * (s - hole.offset), 1), image(B, side * (s + hole.offset), 1)];
 }
 
 /** The player's own body, just behind their eyes: its images, which way it faces (x and z), and its side. */
-export function findBody(player, bend) {
+export function findBody(player) {
   const { hole, place, heading, dip } = player;
   const { x, y, z, s, side, dx, dz } = hole.chart(place);
   let facing = [dot(heading, dx) / length(dx), dot(heading, dz) / length(dz)];
@@ -43,5 +39,5 @@ export function findBody(player, bend) {
     ? { side: (isA ? 1 : -1) * (from >= 0 ? 1 : -1), s: (isA ? 1 : -1) * (Math.abs(from) + hole.offset) }
     : { side, s };
   where.s -= where.side * back * facing[0];
-  return { images: findImages(hole, bend, { ...where, ...feet }), facing, side: where.side };
+  return { images: findImages(hole, { ...where, ...feet }), facing, side: where.side };
 }
