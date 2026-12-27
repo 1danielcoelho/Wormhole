@@ -1,5 +1,6 @@
 import { Input } from './input.js';
-import { EYE_HEIGHT, Player } from './player.js';
+import { Player } from './player.js';
+import { EYE_HEIGHT } from './scene.js';
 import { A, B, Doorways, Wormhole } from './space.js';
 import { UI } from './ui.js';
 import { add, length } from './vector.js';

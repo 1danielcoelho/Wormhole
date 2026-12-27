@@ -2,8 +2,7 @@
 // an image at both. Each is [x, y, z of the feet, w], where w is
 //   0: not there,  1: only the part on their side of the mouth is,  2: all of it is.
 
-import { EYE_HEIGHT } from './player.js';
-import { DECK } from './scene.js';
+import { DECK, EYE_HEIGHT } from './scene.js';
 import { A, B } from './space.js';
 import { dot, length } from './vector.js';
 

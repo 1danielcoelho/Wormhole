@@ -107,13 +107,19 @@ void plane(float t, bool there, vec3 color, vec3 normal, inout Hit hit) {
   hit.normal = normal;
 }
 
+// Planks and posts are counted from the closer mouth. While a ray passes the middle of the throat,
+// x is the one of the mouth it comes from, and this leads to the other: [x of the middle, on which
+// side of it, by how much]
+vec3 beyond = vec3(0.0);
+float countFrom(float x) { return x + ((x - beyond.x) * beyond.y > 0.0 ? beyond.z : 0.0); }
+
 void railing(vec3 o, vec3 d, float z, vec2 range, vec2 gap, vec3 color, inout Hit hit) {
   float t = (z - o.z) / d.z;
   vec3 p = o + t * d;
   bool here = p.x > range.x && p.x < range.y;
   bool beam = p.y > -${float(DECK_THICKNESS)} && p.y < 0.0;
   bool bars = p.y >= 0.0 && p.y < ${float(RAIL)} && !(p.x > gap.x && p.x < gap.y)
-    && (p.y > ${float(RAIL - 0.06)} || abs(p.y - 0.5) < 0.02 || abs(fract(p.x / 1.5) - 0.5) < 0.018);
+    && (p.y > ${float(RAIL - 0.06)} || abs(p.y - 0.5) < 0.02 || abs(fract(countFrom(p.x) / 1.5) - 0.5) < 0.018);
   plane(t, here && (beam || bars), beam ? ${paint('#6b4a2e')} : color, vec3(0.0, 0.0, d.z > 0.0 ? -1.0 : 1.0), hit);
 }
 
@@ -122,9 +128,9 @@ void walkway(vec3 o, vec3 d, vec2 range, vec2 gap, inout Hit hit) {
   float side = d.y > 0.0 ? -1.0 : 1.0;
   float t = -o.y / d.y;
   vec3 p = o + t * d;
-  float plank = floor(p.x / 0.25);
+  float along = countFrom(p.x) / 0.25, plank = floor(along);
   vec3 wood = mix(${paint('#a5764a')}, ${paint('#c99b69')}, fract(sin(plank * 12.99) * 437.5));
-  if (p.x / 0.25 - plank < 0.06) wood *= 0.25;
+  if (along - plank < 0.06) wood *= 0.25;
   plane(t, p.x > range.x && p.x < range.y && abs(p.z) < ${float(HALF_WIDTH)}, wood, vec3(0.0, side, 0.0), hit);
   t = (-${float(DECK_THICKNESS)} - o.y) / d.y;
   p = o + t * d;
@@ -394,16 +400,23 @@ void main() {
       }
       // Runge-Kutta for l'' = spin² r' / r³ and angle' = spin / r²
       // Small steps where the curvature changes, and not too large ones around the throat
-      float h = min(0.12 * r, 0.1 * uWidth + 0.5 * max(uHalf - abs(l), 0.0));
-      float k = spin * spin;
-      float v1 = speed, r1 = r, a1 = k * slopeAt(l1) / (r1 * r1 * r1);
-      float l2 = l + 0.5 * h * v1, v2 = speed + 0.5 * h * a1, r2 = radiusAt(l2), a2 = k * slopeAt(l2) / (r2 * r2 * r2);
-      float l3 = l + 0.5 * h * v2, v3 = speed + 0.5 * h * a2, r3 = radiusAt(l3), a3 = k * slopeAt(l3) / (r3 * r3 * r3);
-      float l4 = l + h * v3, v4 = speed + h * a3, r4 = radiusAt(l4), a4 = k * slopeAt(l4) / (r4 * r4 * r4);
-      l += h / 6.0 * (v1 + 2.0 * v2 + 2.0 * v3 + v4);
-      speed += h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
-      angle += spin * h / 6.0 * (1.0 / (r1 * r1) + 2.0 / (r2 * r2) + 2.0 / (r3 * r3) + 1.0 / (r4 * r4));
-      r = radiusAt(l);
+      float h = min(0.08 * r, 0.1 * uWidth + 0.5 * max(uHalf - abs(l), 0.0));
+      float r1 = r;
+      if (abs(l) + h < uHalf) {
+        // Between the ends of the throat, everything goes on evenly
+        l += h * speed;
+        angle += spin * h / (r * r);
+      } else {
+        float k = spin * spin;
+        float v1 = speed, a1 = k * slopeAt(l1) / (r1 * r1 * r1);
+        float l2 = l + 0.5 * h * v1, v2 = speed + 0.5 * h * a1, r2 = radiusAt(l2), a2 = k * slopeAt(l2) / (r2 * r2 * r2);
+        float l3 = l + 0.5 * h * v2, v3 = speed + 0.5 * h * a2, r3 = radiusAt(l3), a3 = k * slopeAt(l3) / (r3 * r3 * r3);
+        float l4 = l + h * v3, v4 = speed + h * a3, r4 = radiusAt(l4), a4 = k * slopeAt(l4) / (r4 * r4 * r4);
+        l += h / 6.0 * (v1 + 2.0 * v2 + 2.0 * v3 + v4);
+        speed += h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
+        angle += spin * h / 6.0 * (1.0 / (r1 * r1) + 2.0 / (r2 * r2) + 2.0 / (r3 * r3) + 1.0 / (r4 * r4));
+        r = radiusAt(l);
+      }
       n = cos(angle) * first + sin(angle) * second;
       passed = l - l1;
       travelled += h;
@@ -417,7 +430,15 @@ void main() {
       if (before.x * n.x < 0.0 && abs(d.x) > 1.0) hit.t = 0.0;
     }
 
+    // Most steps in a ball are nowhere near the bridge or anyone on it
+    vec3 low = min(o, o + d), high = max(o, o + d);
+    float top = max(max(uFeet[0].y, uFeet[1].y), max(uFeet[2].y, uFeet[3].y)) + 1.9;
+    float bottom = min(min(uFeet[2].w > 0.0 ? uFeet[2].y : 1e3, uFeet[3].w > 0.0 ? uFeet[3].y : 1e3), ${float(DECK - DECK_THICKNESS)});
+    float left = min(uFeet[2].z, uFeet[3].z), right = max(uFeet[2].z, uFeet[3].z); // of the player, who can fly
+    if (!wasInside || (low.z < max(right, 0.4) + 1.0 && high.z > min(left, -0.4) - 1.0 && low.y < max(top, ${float(DECK + RAIL)}) && high.y > bottom - 0.1)) {
 #if !defined(CHECK) || CHECK == 2
+    beyond = !wasInside ? vec3(0.0) : isA ? vec3(A.x - side * offset(), -side, B.x - A.x + 2.0 * side * offset())
+      : vec3(B.x + side * offset(), side, A.x - B.x - 2.0 * side * offset());
     float reach = wasInside ? 1e3 : ${float(BRIDGE_END)};
     walkway(o - vec3(0.0, ${float(DECK)}, 0.0), d, vec2(-reach, reach),
       wasInside ? vec2(0.0) : vec2(-${float(HALF_WIDTH)}, ${float(HALF_WIDTH)}), hit);
@@ -425,6 +446,7 @@ void main() {
 #if !defined(CHECK)
     people(o, d, side, isA, toSun || travelled > 0.6, hit);
 #endif
+    }
 
     if (!wasInside) {
       // Does it get to one of the mouths first?
@@ -512,6 +534,10 @@ void main() {
           o = B + r * mirror(n);
         }
         inside = false;
+#if defined(CHECK) && CHECK == 2
+        result = vec4(o, 1.0);
+        return;
+#endif
       }
     }
     if (done) break;

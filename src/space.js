@@ -14,7 +14,7 @@
 
 import { add, cross, dot, length, normalize, scale, without } from './vector.js';
 
-export const HEIGHT = 5; // m, of the middle of both mouths
+export const HEIGHT = 5.75; // m, of the middle of both mouths
 export const A = [-13, HEIGHT, 0];
 export const B = [13, HEIGHT, 0];
 

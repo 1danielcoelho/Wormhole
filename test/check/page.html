@@ -47,8 +47,11 @@
     const pixel = new Uint8Array(4);
     const run = (count) => {
       const start = performance.now();
-      for (let i = 0; i < count; i++) normal.draw(target);
-      normal.renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
+      for (let i = 1; i <= count; i++) {
+        normal.draw(target);
+        // Not all at once, or Windows resets a GPU that is busy for seconds
+        if (i % 5 === 0) normal.renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
+      }
       return (performance.now() - start) / count;
     };
     run(30); // let the GPU wake up

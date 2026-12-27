@@ -22,7 +22,7 @@ Each pixel follows one ray backwards. Outside the balls it is a straight line, s
 - **You:** the player has a place, a way up and a heading, and moving carries the directions along as curved space demands (`Wormhole.move`). If you don't walk exactly in the middle, going straight ahead turns you a little away from the bridge. That is real.
 - **Flying:** without a floor there is no up either. Fly in from above and you come out of the other mouth going up. The view keeps its direction, and only turns upright again slowly.
 - **Without curved space,** the mouths are flat round doorways (`Doorways`). A throat only fits into curved space, so there is none: whatever goes into one doorway comes straight out of the other. When space changes, you keep your place and direction relative to the bridge.
-- **Gravity:** the even pull of the ground has to come in through the mouths, and none may appear out of nothing. That gives one equation for its potential, `(r² f')' = 2 f` times the height, which `Wormhole.findGravity` solves. Of normal gravity, 81 % is left in the middle without a throat, 32 % if it is 3 m long, 12 % at 6 m, and 2 % at 12 m. It pulls on your center of mass.
+- **Gravity:** the even pull of the ground has to come in through the mouths, and none may appear out of nothing. That gives one equation for its potential, `(r² f')' = 2 f` times the height, which `Wormhole.findGravity` solves. Of normal gravity, 91 % is left in the middle without a throat, 43 % if it is 3 m long, 20 % at 6 m, and 4 % at 12 m. It pulls on your center of mass.
 
 ## Things to see
 
@@ -36,7 +36,7 @@ Each pixel follows one ray backwards. Outside the balls it is a straight line, s
 - Exact, up to rounding: where light goes, and how you move.
 - The bridge and the people simply follow the curved space. Real ones would be bent and stretched, and space this curved would not be healthy.
 - Gravity is exact for one wormhole in an even pull. What the two mouths do to each other is left out, as they are far enough apart. While your feet are on the bridge they stay on it, however weak the pull is, and your own up always follows the bridge. Outside, everything is a bit heavier than on Earth, so that jumps don't feel slow.
-- The bridge is built level, but in the wormhole that is not a straight line at the height of your eyes. Walking through turns you by 35 degrees in total, compared to a gyroscope. Fly through the exact middle and nothing turns.
+- The bridge is at a height where your eyes pass exactly through the middle of the throat. Only there is level also straight: with eyes 0.75 m higher, walking through tilted the view by 35 degrees in total, as if the bridge led over a hill. If you walk at its side, you still get turned a bit to the left or right. The bridge has to fit below that, which is why the throat can't be narrower than 2.2 m.
 - Sunlight: the mouths cast real shadows, with the light that gets bent into them (`sunlight.js`). Sunlight that leaves through the other mouth is missing, and in the wormhole the sun simply shines as if space were flat.
 
 ## Checks

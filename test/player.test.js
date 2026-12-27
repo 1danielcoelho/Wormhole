@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EYE_HEIGHT, Player } from '../src/player.js';
-import { DECK, SOLIDS } from '../src/scene.js';
-import { A, B, Doorways, Wormhole } from '../src/space.js';
-import { cross, dot, length, normalize } from '../src/vector.js';
+import { Player } from '../src/player.js';
+import { DECK, EYE_HEIGHT, SOLIDS } from '../src/scene.js';
+import { A, B, Doorways, HEIGHT, Wormhole } from '../src/space.js';
+import { cross, dot, length, normalize, scale } from '../src/vector.js';
 import { Walker } from '../src/walker.js';
 
-const SHAPE = { radius: 2.2, length: 3, width: 2.4 };
+const SHAPE = { radius: 2.7, length: 3, width: 2.4 };
 const IDLE = { forward: 0, right: 0 };
 const WEST = Math.PI / 2; // yaw
 const near = (a, b, limit, what) => assert.ok(Math.abs(a - b) < limit, `${what ?? ''}: ${a} instead of ${b}`);
@@ -24,7 +24,7 @@ const walk = (player, seconds, input, each = () => {}) => {
 };
 
 test('walking into mouth A leads out of mouth B, on the bridge and in the same direction', () => {
-  for (const shape of [SHAPE, { radius: 1.6, length: 0, width: 4 }, { radius: 2.6, length: 12, width: 0.4 }]) {
+  for (const shape of [SHAPE, { radius: 2.2, length: 0, width: 4 }, { radius: 3.2, length: 12, width: 0.4 }]) {
     for (const z of [0, 0.5]) {
       const player = new Player(new Wormhole(shape), onDeck(-6, z), WEST);
       let inside = false;
@@ -111,7 +111,7 @@ test('changing the shape never leaves us in an impossible place', () => {
   for (const x of [onDeck(-9.2), onDeck(-10.3), onDeck(A[0] + 2.3)]) {
     const player = new Player(new Wormhole(SHAPE), x, WEST);
     for (let i = 0; i < 200; i++) {
-      player.reshape(new Wormhole({ radius: 1.6 + (i % 7) / 6.9, length: (3 * i) % 20, width: 0.4 + ((5 * i) % 18) / 5 }));
+      player.reshape(new Wormhole({ radius: 2.2 + (i % 7) / 6.9, length: (3 * i) % 20, width: 0.4 + ((5 * i) % 18) / 5 }));
       walk(player, 0.05, {});
       const { y, z } = player.hole.chart(player.place);
       near(y, DECK + EYE_HEIGHT, 0.6, 'height');
@@ -130,7 +130,7 @@ test('the walker never leaves the loop', () => {
 });
 
 test('nothing solid but the bridge reaches into the balls around the mouths', () => {
-  const largest = new Wormhole({ radius: 2.6, length: 0, width: 4 }).ball;
+  const largest = new Wormhole({ radius: 3.2, length: 0, width: 4 }).ball;
   assert.ok(largest < A[1]);
   for (const { min, max, lo, hi } of SOLIDS) {
     if (lo() > DECK - 0.2 || min[1] <= -0.9 && max[1] >= -0.9 && max[0] - min[0] > 5 || max[1] - min[1] < 0.05) continue;
@@ -144,7 +144,7 @@ test('nothing solid but the bridge reaches into the balls around the mouths', ()
 
 test('doorways can be walked through both ways, without getting stuck', () => {
   for (const [from, yaw, out] of [[-10, WEST, 13], [15, WEST, -13], [10, -WEST, -13], [-16, -WEST, 13]]) {
-    const player = new Player(new Doorways(2.2), onDeck(from, 0.3), yaw);
+    const player = new Player(new Doorways(2.7), onDeck(from, 0.3), yaw);
     const { heading } = player;
     let steps = 0;
     while (Math.abs(player.place.x[0] - out) > 0.5 && steps++ < 300) player.update(1 / 60, { ...IDLE, forward: 1 });
@@ -159,7 +159,7 @@ test('curved space can be switched off and on anywhere in the wormhole', () => {
     for (let l = -long / 2 - 2.3; l < long / 2 + 2.3; l += 0.37) {
       const hole = new Wormhole({ ...SHAPE, length: long });
       const player = new Player(hole, onDeck(0), WEST);
-      player.place = { l, n: [Math.sqrt(1 - (0.75 ** 2 + 0.25) / hole.r(l) ** 2), 0.75 / hole.r(l), 0.5 / hole.r(l)] };
+      player.place = { l, n: [Math.sqrt(1 - (0.25) / hole.r(l) ** 2), 0, 0.5 / hole.r(l)] };
       walk(player, 0.3, {});
       const aside = () => {
         const { dx, dy } = player.hole.chart(player.place);
@@ -184,7 +184,7 @@ test('curved space can be switched off and on anywhere in the wormhole', () => {
 test('in weak gravity jumps are higher, and still end on a bridge', () => {
   const jump = (long, realGravity) => {
     const player = new Player(new Wormhole({ ...SHAPE, length: long }), onDeck(0), WEST);
-    player.place = { l: 0.1, n: [Math.sqrt(1 - (0.75 / 2.2) ** 2), 0.75 / 2.2, 0] };
+    player.place = { l: 0.1, n: [1, 0, 0] };
     player.realGravity = realGravity;
     walk(player, 0.5, {});
     assert.ok(player.grounded);
@@ -204,7 +204,7 @@ test('in weak gravity jumps are higher, and still end on a bridge', () => {
   near(normal.highest, 0.8, 0.25);
   for (const long of [0, 3, 12, 20]) {
     const { time, highest } = jump(long, true);
-    assert.ok(highest > normal.highest * 1.1 && time < 10, `${long}: ${highest} m, ${time} s`);
+    assert.ok(highest > normal.highest * 1.05 && time < 10, `${long}: ${highest} m, ${time} s`);
   }
 });
 
@@ -212,11 +212,30 @@ test('nobody slides along the bridge while standing', () => {
   for (const [long, l] of [[0, 0.2], [0, 1.4], [0, -1.8], [3, 0.5], [3, 2.6], [12, -7]]) {
     const player = new Player(new Wormhole({ ...SHAPE, length: long }), onDeck(0), WEST);
     const r = player.hole.r(l);
-    player.place = { l, n: [Math.sqrt(1 - (0.75 ** 2 + 0.25) / r ** 2), 0.75 / r, 0.5 / r] };
+    player.place = { l, n: [Math.sqrt(1 - (0.25) / r ** 2), 0, 0.5 / r] };
     walk(player, 1, {});
     const { x, z } = player.hole.chart(player.place);
     walk(player, 3, {});
     const after = player.hole.chart(player.place);
     near(Math.hypot(after.x - x, after.z - z), 0, 0.005, `slid at ${l} of ${long}`);
+  }
+});
+
+test('walking straight ahead does not tilt the view, wherever on the bridge', () => {
+  for (const shape of [SHAPE, { radius: 2.2, length: 0, width: 0.4 }, { radius: 3.2, length: 8, width: 4 }]) {
+    for (const z of [0, 0.5, -0.6]) {
+      const player = new Player(new Wormhole(shape), onDeck(A[0] + 6, z), WEST);
+      let isThrough = false;
+      walk(player, 12, { forward: 1 }, () => {
+        isThrough ||= player.place.x?.[0] > 5;
+        if (isThrough) return; // there is a ramp ahead
+        // Neither compared to the surroundings, nor to something that turns with straight lines
+        const { place, vectors } = player.hole.move(player.place, scale(player.heading, 0.05), [player.up]);
+        const { dy } = player.hole.chart(place);
+        near(dot(vectors[0], normalize(dy)), 1, 1e-6, 'level');
+        near(player.hole.chart(player.place).y, HEIGHT, 1e-3, 'at the middle');
+      });
+      assert.ok(isThrough);
+    }
   }
 });

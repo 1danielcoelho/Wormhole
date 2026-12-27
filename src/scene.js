@@ -3,7 +3,10 @@
 
 import { HEIGHT } from './space.js';
 
-export const DECK = HEIGHT - 0.9; // top of the bridge, so that heads pass near the middle of the throat
+export const EYE_HEIGHT = 1.65;
+// Top of the bridge. Eyes pass exactly through the middle of the throat, or else walking straight
+// ahead would tilt the view: only there is the bridge as straight as light.
+export const DECK = HEIGHT - EYE_HEIGHT;
 export const DECK_THICKNESS = 0.15;
 export const HALF_WIDTH = 0.96; // of the bridge
 export const RAIL = 1; // height

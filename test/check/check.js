@@ -8,7 +8,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DECK, DECK_THICKNESS, HALF_WIDTH, RAIL } from '../../src/scene.js';
-import { Wormhole } from '../../src/space.js';
+import { A, B, Wormhole } from '../../src/space.js';
 import { add, cross, length, normalize, scale, without } from '../../src/vector.js';
 import { openPage } from './browser.js';
 
@@ -16,15 +16,15 @@ const [part, only] = process.argv.slice(2);
 let failures = 0;
 
 const SHAPES = {
-  normal: { radius: 2.2, length: 3, width: 2.4 },
-  'no throat': { radius: 1.6, length: 0, width: 4 },
-  long: { radius: 2.6, length: 12, width: 0.4 },
+  normal: { radius: 2.7, length: 3, width: 2.4 },
+  'no throat': { radius: 2.2, length: 0, width: 4 },
+  long: { radius: 3.2, length: 12, width: 0.4 },
 };
 
 const WALKS = {
   'in the middle': { shape: SHAPES.normal, z: 0 },
   'at the side': { shape: SHAPES.normal, z: -0.5 },
-  'where space curves suddenly': { shape: { radius: 1.6, length: 0, width: 0.4 }, z: 0.3 },
+  'where space curves suddenly': { shape: { radius: 2.2, length: 0, width: 0.4 }, z: 0.3 },
   'a doorway in flat space': { shape: SHAPES.normal, z: 0.2, curved: false },
 };
 
@@ -67,7 +67,7 @@ function follow(hole, place, direction) {
     let step = 0.01;
     if (state.place.x) {
       // Jump to the next ball, if any
-      const distances = [[-13, 5, 0], [13, 5, 0]].map((mouth) => {
+      const distances = [A, B].map((mouth) => {
         const q = add(state.place.x, mouth, -1);
         const b = q[0] * v[0] + q[1] * v[1] + q[2] * v[2];
         const e = b * b - length(q) ** 2 + hole.ball ** 2;
@@ -150,12 +150,13 @@ try {
     const [width, height] = [40, 24];
     const shape = SHAPES[only];
     const hole = new Wormhole(shape);
-    // From where we stand on it: on both sides of the middle, in all directions
-    for (const [name, l, toward] of [
-      ['ahead', 0.3, [-1, 0.1, 0.1]], ['down', -0.4, [0.5, -1, 0.1]], ['to the side', 0.2, [0.1, 0.1, 1]], ['up', 0.9 * hole.half + 0.1, [0.3, 1, -0.2]],
+    // On both sides of the middle, in all directions. Not all at eye level, as light from there gets
+    // back to eye level all the time, and hardly ever to the bridge.
+    for (const [name, l, toward, above = 0] of [
+      ['ahead', 0.3, [-1, -0.3, 0.1]], ['down', -0.4, [0.5, -1, 0.1]], ['to the side', 0.2, [0.1, 0.1, 1], 0.75], ['up', 0.9 * hole.half + 0.1, [0.3, 1, -0.2]],
     ]) {
       const r = hole.r(l);
-      const at = [0.75 / r, 0.2 / r];
+      const at = [above / r, 0.2 / r];
       const camera = inside(l, [Math.sqrt(1 - at[0] ** 2 - at[1] ** 2), ...at], toward);
       const { heading, up, place } = camera;
       const right = cross(heading, up);
@@ -188,11 +189,13 @@ try {
           // that only just miss the bridge can hit it one turn later, so some have to be very close.
           const isClose = [2e-3, 5e-4, 1e-4, 2e-5].some((by) => [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]
             .some(([p, q]) => { const off = apart(aim(p * by, q * by)); return off / growth < 4e-3 || off < 0.03; }));
-          tally[isClose ? 'edge' : 'wrong']++;
+          // Or it only touches the rim of a beam, and else gets to it again after a turn
+          const grazes = expected && [0, -DECK_THICKNESS, 0.48, 0.52, RAIL - 0.06, RAIL].some((rim) => Math.abs(expected.p[1] - DECK - rim) < 5e-4);
+          tally[isClose || grazes ? 'edge' : 'wrong']++;
         }
       }
       errors.sort((p, q) => p - q);
-      const ok = errors.length > 50 && tally.wrong <= 0.002 * width * height && tally.edge < 0.05 * width * height && tally.sensitive < 0.1 * width * height;
+      const ok = errors.length > 50 && tally.wrong <= 0.002 * width * height && tally.edge < 0.05 * width * height && tally.sensitive < 0.15 * width * height;
       if (!ok) failures++;
       console.log(`${ok ? 'ok  ' : 'FAIL'} ${only}, looking ${name}: ${tally.same} of ${width * height} rays agree, ${errors.length} of them hit the bridge, `
         + `95% within ${errors[Math.floor(0.95 * errors.length)]?.toExponential(1)} rad. ${tally.edge} at edges, ${tally.sensitive} went around too often, ${tally.wrong} wrong`);

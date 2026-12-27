@@ -4,10 +4,9 @@
 // carries two directions along: which way is up, and which way they are heading. While walking,
 // up is wherever the height above the ground increases. While flying it slowly turns that way.
 
-import { DECK, HALF_WIDTH, SOLIDS, WORLD_RADIUS } from './scene.js';
+import { DECK, EYE_HEIGHT, HALF_WIDTH, SOLIDS, WORLD_RADIUS } from './scene.js';
 import { add, cross, dot, length, normalize, scale, without } from './vector.js';
 
-export const EYE_HEIGHT = 1.65;
 const WALK = 2.5; // m/s
 const SPRINT = 6;
 const FLYING = 2; // times faster

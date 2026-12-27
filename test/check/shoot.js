@@ -6,7 +6,7 @@ import { openPage } from './browser.js';
 
 const set = (id, value) => `document.getElementById('${id}').${typeof value === 'boolean' ? 'checked' : 'value'} = ${value};`;
 const at = (x, y, z, yaw = 0, pitch = 0) => `player.place = { x: [${x}, ${y}, ${z}] }; player.heading = [-Math.sin(${yaw}), 0, -Math.cos(${yaw})]; player.pitch = ${pitch};`;
-const inside = (l, z, yaw = 0, pitch = 0) => `player.place = { l: ${l}, n: [Math.sqrt(1 - ((0.75 ** 2 + ${z} ** 2) / player.hole.r(${l}) ** 2)), 0.75 / player.hole.r(${l}), ${z} / player.hole.r(${l})] };
+const inside = (l, z, yaw = 0, pitch = 0) => `player.place = { l: ${l}, n: [Math.sqrt(1 - (${z} ** 2 / player.hole.r(${l}) ** 2)), 0, ${z} / player.hole.r(${l})] };
   player.up = [0, 1, 0]; player.straighten(1, player.hole.chart(player.place).dy); player.heading = [Math.cos(${yaw}) * -1, 0, Math.sin(${yaw}) * -1]; player.straighten(0, player.up); player.pitch = ${pitch};`;
 const WEST = Math.PI / 2;
 const walkerAt = (s) => `walker.s = ${s}; walker.stride = 1.2;`;
@@ -34,6 +34,7 @@ const SHOTS = {
   insideGrid: set('length', 12) + 'ui.read();' + inside(4, 0, 0) + walkerAt(-1) + grids,
   insideDown: inside(0.2, 0, 0.3, -1.1) + walkerAt(3),
   insideSide: inside(0.2, 0, WEST) + walkerAt(3),
+  insideFlying: inside(0.4, 1.9, WEST, -0.6) + 'player.pitch = -1;' + walkerAt(1) + set('fly', true),
   ends: at(-31, 4, 9, -0.9, 0.05) + set('fly', true),
 };
 
