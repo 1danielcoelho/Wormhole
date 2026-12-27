@@ -52,6 +52,5 @@ Each pixel follows one ray backwards. Outside the balls it is a straight line, s
 
 ## Next
 
-- **A blog post,** which "What's this?" should then link to instead of the README.
 - **Sunlight through the wormhole,** see above.
 - **Sharper images of small things.** The rings and the pattern in the throat are finer than a pixel, so they flicker while you move.
